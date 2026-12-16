@@ -1,22 +1,16 @@
-# СинемаХолл
+# CinemaHall
 
-Курсовой проект веб-портала сети кинотеатров.
+## Run locally
 
-## Локальный запуск
-
-Для запуска нужны Docker Compose и GNU Make. Команда `make up` при первом запуске создаёт `.env` из `.env.example`, собирает образы и запускает сервисы.
+Install Docker with Docker Compose and GNU Make. From the repository root, run:
 
 ```bash
 make up
 ```
 
-- Веб-приложение открывается на [localhost:3000](http://localhost:3000).
-- Проверка API доступна на [localhost:8080/api/health](http://localhost:8080/api/health).
+On the first run, this creates `.env` from `.env.example`, builds the images, and starts the services.
 
-Для остановки используйте `make down`, для просмотра статуса — `make ps`, для логов API — `make logs SERVICE=api`. Список команд доступен через `make help`.
+- Web app: [http://localhost:3000](http://localhost:3000)
+- API health check: [http://localhost:8080/api/health](http://localhost:8080/api/health)
 
-Для проверок на машине с Go и Node.js выполните `make setup`, затем `make check`.
-
-## Порядок работы
-
-Изменения оформляются в ветках `feature/<фича>`. После локальных тестов и успешных проверок GitHub Actions ветка сливается в `dev`.
+To stop the services, run `make down`.
