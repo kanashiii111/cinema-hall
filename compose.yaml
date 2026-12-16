@@ -13,7 +13,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
   postgres:
-    image: postgres:16
+    image: ${DOCKER_HUB_MIRROR:-}postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
       POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
@@ -26,7 +26,7 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
   migrate:
-    image: migrate/migrate:v4.19.1
+    image: ${DOCKER_HUB_MIRROR:-}migrate/migrate:v4.19.1
     depends_on:
       postgres:
         condition: service_healthy
@@ -38,7 +38,7 @@ services:
       - ./api/migrations:/migrations:ro
     command: ["-path=/migrations", "-database=postgres://postgres:5432?sslmode=disable", "up"]
   redis:
-    image: redis:7
+    image: ${DOCKER_HUB_MIRROR:-}redis:7
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
