@@ -1,1 +1,1 @@
-course project init
+course project dev
