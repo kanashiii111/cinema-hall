@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, "feature/**"]
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example config --quiet
+      - run: docker compose --env-file .env.example up --build --detach --wait
+      - run: curl --fail --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:3000/
+      - run: curl --fail --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/api/health
+      - if: failure()
+        run: docker compose --env-file .env.example logs
+      - if: always()
+        run: docker compose --env-file .env.example down
