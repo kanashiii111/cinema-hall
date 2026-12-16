@@ -4,18 +4,18 @@
 
 ## Локальный запуск
 
-Нужен Docker с Docker Compose. Скопируйте `.env.example` в `.env` и запустите:
+Для запуска нужны Docker Compose и GNU Make. Команда `make up` при первом запуске создаёт `.env` из `.env.example`, собирает образы и запускает сервисы.
 
-```powershell
-Copy-Item .env.example .env
-docker compose up --build -d
+```bash
+make up
 ```
 
 - Веб-приложение открывается на [localhost:3000](http://localhost:3000).
 - Проверка API доступна на [localhost:8080/api/health](http://localhost:8080/api/health).
-- PostgreSQL, Redis и MinIO доступны сервисам по именам `postgres`, `redis` и `minio` внутри сети Compose.
 
-Для остановки используйте `docker compose down`.
+Для остановки используйте `make down`, для просмотра статуса — `make ps`, для логов API — `make logs SERVICE=api`. Список команд доступен через `make help`.
+
+Для проверок на машине с Go и Node.js выполните `make setup`, затем `make check`.
 
 ## Порядок работы
 
