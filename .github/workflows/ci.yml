@@ -48,6 +48,8 @@ jobs:
       - uses: actions/checkout@v6
       - run: docker compose --env-file .env.example config --quiet
       - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Generate Bake configuration
         run: docker compose --env-file .env.example build --print > "$RUNNER_TEMP/compose-bake.json"
       - name: Build Compose images with cache
