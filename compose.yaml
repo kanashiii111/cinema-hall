@@ -26,6 +26,7 @@ services:
         condition: service_completed_successfully
     environment:
       HTTP_ADDRESS: ":8080"
+      JWT_SECRET: ${JWT_SECRET:-}
       <<: *pg
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: cinema-api

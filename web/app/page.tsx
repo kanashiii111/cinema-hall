@@ -1,10 +1,21 @@
-export default function Home() {
-  return (
-    <main className="mx-auto flex min-h-screen max-w-4xl items-center px-6 py-14">
-      <section className="space-y-3">
-        <h1 className="text-4xl font-semibold tracking-tight">СинемаХолл</h1>
-        <p className="text-lg text-neutral-600">Веб-портал сети кинотеатров</p>
-      </section>
-    </main>
-  );
+"use client"
+import {usePathname} from "next/navigation"
+import Link from "next/link"
+import {Moon,Play} from "lucide-react"
+import {Login,Provider,Profile,api,useData,User,feedback} from "./client"
+export default function Page(){return <Provider><Portal/></Provider>}
+function Portal(){
+ const path=usePathname()
+ const session=useData<User>("/me"),user=session.data
+ const login=<Login done={()=>location.reload()}/>
+ let content:React.ReactNode=<h1>Афиша</h1>
+ if(path==="/account"||path==="/login")content=session.isPending?feedback(session):user?<Profile user={user}/>:login
+ return <><header><nav><Link className="brand" href="/"><Play size={32} fill="currentColor"/>СинемаХолл</Link>
+ <Link aria-current={path==="/"?"page":undefined} href="/">Афиша</Link>
+ {user?.role==="admin"&&<Link href="/admin">Управление</Link>}
+ <span className="grow"/>
+ <button aria-label="Сменить тему" onClick={()=>{const d=document.documentElement;d.classList.toggle("dark");localStorage.theme=d.className}}><Moon size={20}/></button>
+ <Link className="outline-btn" href="/account">{user?"Мои билеты":"Войти"}</Link>
+ {user&&<button onClick={async()=>{await api("/logout",{});location.reload()}}>Выйти</button>}
+ </nav></header><main>{content}</main></>
 }

@@ -15,7 +15,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func routes(check func(context.Context) error) http.Handler {
+func routes(check func(context.Context) error, apps ...*app) http.Handler {
 	router := chi.NewRouter()
 	router.Handle("/metrics", promhttp.Handler())
 	router.Get("/api/ready", func(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +31,9 @@ func routes(check func(context.Context) error) http.Handler {
 			Status string `json:"status"`
 		}{Status: "ok"})
 	})
+	if len(apps) > 0 {
+		apps[0].register(router)
+	}
 	return router
 }
 
@@ -41,14 +44,15 @@ func main() {
 		address = ":8080"
 	}
 
-	closeAll, check, err := connect(context.Background())
+	a := newApp()
+	closeAll, check, err := a.connect(context.Background())
 	if err != nil {
 		logger.Fatal("configuration error", zap.Error(err))
 	}
 	defer closeAll()
 	server := &http.Server{
 		Addr:              address,
-		Handler:           routes(check),
+		Handler:           routes(check, a),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
