@@ -1,10 +1,16 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        required: true
+        options: [staging, production]
   push:
-    branches: [dev, "feature/**"]
+    branches: [dev, master, "feature/**"]
   pull_request:
-    branches: [dev]
+    branches: [dev, master]
 
 permissions:
   contents: read
@@ -49,6 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: docker compose --env-file .env.example config --quiet
+      - run: make test-schema
       - uses: docker/setup-buildx-action@v4
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
@@ -76,14 +83,42 @@ jobs:
           docker compose --env-file .env.example logs --no-color migrate
           schema_ready="$(
             docker compose --env-file .env.example exec -T postgres sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-          SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 1 AND NOT dirty)
+          SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 2 AND NOT dirty)
             AND to_regclass('public.ticket_exchanges') IS NOT NULL;
           SQL
           )"
           test "$schema_ready" = t
-      - run: curl --fail --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:3000/
-      - run: curl --fail --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/api/health
+      - name: Verify HTTPS, dependencies and backups
+        run: |
+          compose() { docker compose --env-file .env.example "$@"; }
+          compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/root.crt"
+          for path in / /api/health /api/ready; do
+            curl --cacert "$RUNNER_TEMP/root.crt" --fail --retry 10 --retry-all-errors "https://localhost$path"
+          done
+          compose exec -T api wget -qO- http://127.0.0.1:8080/metrics | grep 'go_goroutines '
+          compose run --rm --no-deps backup once
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:3300/api/health
       - if: failure()
         run: docker compose --env-file .env.example logs
       - if: always()
         run: docker compose --env-file .env.example down
+
+  deploy:
+    needs: [api, web, compose]
+    if: github.event_name == 'workflow_dispatch' && ((inputs.target == 'staging' && github.ref == 'refs/heads/dev') || (inputs.target == 'production' && github.ref == 'refs/heads/master'))
+    environment: ${{ inputs.target }}
+    runs-on: [self-hosted, linux, "${{ inputs.target }}"]
+    concurrency: deploy-${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Deploy on target host
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -eu
+          config="/etc/cinema-hall/$TARGET.env"
+          test -s "$config"
+          for key in SITE_HOST HTTP_BIND HTTPS_BIND MEDIA_PASSWORD GRAFANA_PASSWORD POSTGRES_PASSWORD MINIO_ROOT_PASSWORD; do
+            grep -Eq "^${key}=.+" "$config"
+          done
+          docker compose --env-file "$config" -p "cinema-$TARGET" up --build --force-recreate -d --wait

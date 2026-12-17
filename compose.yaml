@@ -1,18 +1,43 @@
+x-pg: &pg
+  PGHOST: postgres
+  PGDATABASE: ${POSTGRES_DB:?}
+  PGUSER: ${POSTGRES_USER:?}
+  PGPASSWORD: ${POSTGRES_PASSWORD:?}
+  PGSSLMODE: disable
+
+x-storage: &storage
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+
 services:
   web:
+    restart: unless-stopped
     build: ./web
-    ports:
-      - "127.0.0.1:3000:3000"
+
   api:
+    restart: unless-stopped
     build: ./api
     depends_on:
+      redis:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
     environment:
       HTTP_ADDRESS: ":8080"
-    ports:
-      - "127.0.0.1:8080:8080"
+      <<: *pg
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: cinema-api
+      MINIO_SECRET_KEY: ${MEDIA_PASSWORD:-local-media-only}
+      REDIS_ADDRESS: redis:6379
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
   postgres:
+    restart: unless-stopped
     image: ${DOCKER_HUB_MIRROR:-}postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
@@ -38,6 +63,7 @@ services:
       - ./api/migrations:/migrations:ro
     command: ["-path=/migrations", "-database=postgres://postgres:5432?sslmode=disable", "up"]
   redis:
+    restart: unless-stopped
     image: ${DOCKER_HUB_MIRROR:-}redis:7
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -45,6 +71,7 @@ services:
       timeout: 3s
       retries: 12
   minio:
+    restart: unless-stopped
     build: ./infra/minio
     command: server /data
     environment:
@@ -58,6 +85,70 @@ services:
     volumes:
       - minio:/data
 
+  storage-init:
+    build: ./infra/backup
+    command: ["init"]
+    environment:
+      <<: *storage
+      MEDIA_PASSWORD: ${MEDIA_PASSWORD:-local-media-only}
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  backup:
+    build: ./infra/backup
+    restart: unless-stopped
+    environment:
+      <<: [*pg, *storage]
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+
+  caddy:
+    image: ${DOCKER_HUB_MIRROR:-}caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:80}:80"
+      - "${HTTPS_BIND:-127.0.0.1:443}:443"
+    environment:
+      SITE_HOST: ${SITE_HOST:-localhost}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  prometheus:
+    image: ${DOCKER_HUB_MIRROR:-}prom/prometheus:v3.15.0
+    restart: unless-stopped
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+
+  grafana:
+    image: ${DOCKER_HUB_MIRROR:-}grafana/grafana:13.2.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3300}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-grafana}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/monitoring/datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - grafana:/var/lib/grafana
+      - ./infra/monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/cinema.yml:ro
+      - ./infra/monitoring/dashboard.json:/var/lib/grafana/dashboards/cinema.json:ro
+
 volumes:
   postgres:
   minio:
+  caddy_data:
+  caddy_config:
+  prometheus:
+  grafana:

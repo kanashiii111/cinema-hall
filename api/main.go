@@ -11,11 +11,20 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
 )
 
-func routes() http.Handler {
+func routes(check func(context.Context) error) http.Handler {
 	router := chi.NewRouter()
+	router.Handle("/metrics", promhttp.Handler())
+	router.Get("/api/ready", func(w http.ResponseWriter, r *http.Request) {
+		if check(r.Context()) != nil {
+			http.Error(w, "unavailable", 503)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	router.Get("/api/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(struct {
@@ -32,9 +41,14 @@ func main() {
 		address = ":8080"
 	}
 
+	closeAll, check, err := connect(context.Background())
+	if err != nil {
+		logger.Fatal("configuration error", zap.Error(err))
+	}
+	defer closeAll()
 	server := &http.Server{
 		Addr:              address,
-		Handler:           routes(),
+		Handler:           routes(check),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
