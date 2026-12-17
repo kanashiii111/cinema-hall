@@ -19,6 +19,7 @@ help:
 	$(info make build                build the Compose images)
 	$(info make lint                 run Go vet and frontend lint)
 	$(info make test                 run Go tests)
+	$(info make test-schema          test migrations and concurrent writes in Docker)
 	$(info make check                run local checks and builds)
 	@:
 
@@ -62,3 +63,7 @@ check: config lint test
 .PHONY: backup
 backup: .env
 	$(COMPOSE) run --rm --no-deps backup once
+
+.PHONY: test-schema
+test-schema:
+	bash api/tests/schema.sh
