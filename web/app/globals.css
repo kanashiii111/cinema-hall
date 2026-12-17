@@ -27,3 +27,20 @@ h3{font-size:19px}
 .skeleton{background:var(--line);padding:32px;border-radius:16px;animation:pulse 1.4s infinite}
 button:disabled{cursor:default;opacity:.55}
 @media(max-width:767px){nav,main{padding-inline:15px}nav{gap:5px;font-size:14px}nav a,button,.outline-btn{padding:8px}.brand{font-size:18px}.card{padding:15px}}
+.filters label{flex:1;min-width:155px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.movie{padding:14px;display:flex;flex-direction:column;gap:18px}
+.movie .stack{gap:10px;padding:0 5px 6px}
+.poster{aspect-ratio:1.38;border-radius:12px;position:relative;overflow:hidden;background:linear-gradient(150deg,#193450,#9ddce3);background-size:cover;background-position:center;display:flex;align-items:flex-end;padding:6%;color:white}
+.poster b{font-size:clamp(18px,2vw,32px);text-transform:uppercase;letter-spacing:.1em;max-width:80%;line-height:1.1;z-index:1;overflow-wrap:anywhere}
+.poster:has(b):after{content:"";position:absolute;inset:30% -10% -35%;background:#101d34;clip-path:polygon(0 43%,25% 15%,57% 45%,80% 19%,100% 27%,100% 100%,0 100%)}
+.art1{background:radial-gradient(circle at 61% 30%,#f4f6ff 0%,#acc5ff 17%,transparent 17.4%),linear-gradient(160deg,#172647,#5279bf)}
+.art2{background:radial-gradient(circle at 75% 35%,#ffc085 0 15%,transparent 15.5%),linear-gradient(155deg,#622e37,#ec9963)}
+.art2:has(b):after{background:#381f23;clip-path:polygon(0 33%,50% 20%,57% 20%,58% 0,61% 0,62% 19%,100% 38%,100% 100%,0 100%)}
+.art3{background:radial-gradient(circle at 38% 38%,#99debd 0 18%,transparent 18.5%),linear-gradient(120deg,#123b44,#49978e)}
+.art3:has(b):after{background:#102e30;clip-path:polygon(0 45%,30% 16%,44% 30%,74% 0,100% 30%,100% 100%,0 100%)}
+.tag{padding:4px 10px;border-radius:8px;background:var(--bg)}
+.detail{display:grid;grid-template-columns:40% 1fr;padding:22px}
+.detail .poster{aspect-ratio:1}
+@media(max-width:1020px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.cards,.detail{grid-template-columns:1fr}.poster b{font-size:25px}}

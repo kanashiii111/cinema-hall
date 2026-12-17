@@ -1,4 +1,5 @@
 "use client"
+import {Catalog} from "./catalog"
 import {usePathname} from "next/navigation"
 import Link from "next/link"
 import {Moon,Play} from "lucide-react"
@@ -8,7 +9,7 @@ function Portal(){
  const path=usePathname()
  const session=useData<User>("/me"),user=session.data
  const login=<Login done={()=>location.reload()}/>
- let content:React.ReactNode=<h1>Афиша</h1>
+ let content:React.ReactNode=<Catalog id={Number(path.split("/")[2])}/>
  if(path==="/account"||path==="/login")content=session.isPending?feedback(session):user?<Profile user={user}/>:login
  return <><header><nav><Link className="brand" href="/"><Play size={32} fill="currentColor"/>СинемаХолл</Link>
  <Link aria-current={path==="/"?"page":undefined} href="/">Афиша</Link>
