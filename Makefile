@@ -14,6 +14,7 @@ help:
 	$(info make restart              restart running services)
 	$(info make ps                   show service status)
 	$(info make logs SERVICE=api     follow logs for one service)
+	$(info make backup               create a PostgreSQL dump in MinIO)
 	$(info make config               validate the Compose configuration)
 	$(info make build                build the Compose images)
 	$(info make lint                 run Go vet and frontend lint)
@@ -57,3 +58,7 @@ test:
 
 check: config lint test
 	$(NPM) --prefix web run build
+
+.PHONY: backup
+backup: .env
+	$(COMPOSE) run --rm --no-deps backup once

@@ -1,10 +1,16 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        required: true
+        options: [staging, production]
   push:
-    branches: [dev, "feature/**"]
+    branches: [dev, master, "feature/**"]
   pull_request:
-    branches: [dev]
+    branches: [dev, master]
 
 permissions:
   contents: read
@@ -81,9 +87,37 @@ jobs:
           SQL
           )"
           test "$schema_ready" = t
-      - run: curl --fail --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:3000/
-      - run: curl --fail --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:8080/api/health
+      - name: Verify HTTPS, dependencies and backups
+        run: |
+          compose() { docker compose --env-file .env.example "$@"; }
+          compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/root.crt"
+          for path in / /api/health /api/ready; do
+            curl --cacert "$RUNNER_TEMP/root.crt" --fail --retry 10 --retry-all-errors "https://localhost$path"
+          done
+          compose exec -T api wget -qO- http://127.0.0.1:8080/metrics | grep 'go_goroutines '
+          compose run --rm --no-deps backup once
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:3300/api/health
       - if: failure()
         run: docker compose --env-file .env.example logs
       - if: always()
         run: docker compose --env-file .env.example down
+
+  deploy:
+    needs: [api, web, compose]
+    if: github.event_name == 'workflow_dispatch' && ((inputs.target == 'staging' && github.ref == 'refs/heads/dev') || (inputs.target == 'production' && github.ref == 'refs/heads/master'))
+    environment: ${{ inputs.target }}
+    runs-on: [self-hosted, linux, "${{ inputs.target }}"]
+    concurrency: deploy-${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Deploy on target host
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -eu
+          config="/etc/cinema-hall/$TARGET.env"
+          test -s "$config"
+          for key in SITE_HOST HTTP_BIND HTTPS_BIND MEDIA_PASSWORD GRAFANA_PASSWORD POSTGRES_PASSWORD MINIO_ROOT_PASSWORD; do
+            grep -Eq "^${key}=.+" "$config"
+          done
+          docker compose --env-file "$config" -p "cinema-$TARGET" up --build --force-recreate -d --wait

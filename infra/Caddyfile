@@ -1,0 +1,35 @@
+{
+	servers {
+		metrics
+	}
+}
+
+{$SITE_HOST:localhost} {
+	encode zstd gzip
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+	handle /media/* {
+		@file {
+			method GET HEAD
+			path_regexp ^/media/.+
+		}
+		handle @file {
+			reverse_proxy minio:9000 {
+				header_up Host minio:9000
+				header_up -Cookie
+				header_up -Authorization
+			}
+		}
+		handle {
+			respond 404
+		}
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+:9180 {
+	metrics
+}
