@@ -1,4 +1,5 @@
 "use client"
+import {Schedule} from "./schedule"
 import {Catalog} from "./catalog"
 import {usePathname} from "next/navigation"
 import Link from "next/link"
@@ -10,9 +11,11 @@ function Portal(){
  const session=useData<User>("/me"),user=session.data
  const login=<Login done={()=>location.reload()}/>
  let content:React.ReactNode=<Catalog id={Number(path.split("/")[2])}/>
+ if(path==="/schedule")content=<Schedule/>
  if(path==="/account"||path==="/login")content=session.isPending?feedback(session):user?<Profile user={user}/>:login
  return <><header><nav><Link className="brand" href="/"><Play size={32} fill="currentColor"/>СинемаХолл</Link>
  <Link aria-current={path==="/"?"page":undefined} href="/">Афиша</Link>
+ <Link href="/schedule" aria-current={path==="/schedule"?"page":undefined}>Расписание</Link>
  {user?.role==="admin"&&<Link href="/admin">Управление</Link>}
  <span className="grow"/>
  <button aria-label="Сменить тему" onClick={()=>{const d=document.documentElement;d.classList.toggle("dark");localStorage.theme=d.className}}><Moon size={20}/></button>

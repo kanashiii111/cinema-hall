@@ -168,6 +168,7 @@ func (a *app) handle(router chi.Router, method, path, role string, fn endpoint) 
 	})
 }
 func (a *app) register(r chi.Router) {
+	a.handle(r, "GET", "/screenings", "", schedule)
 	a.handle(r, "GET", "/movies", "", catalog)
 	a.handle(r, "POST", "/admin/posters", "admin", upload)
 	a.handle(r, "POST", "/register", "", signup)
