@@ -149,7 +149,7 @@ export default function Directory({ audit }: { audit: boolean }) {
             </label>
             <label>
               Действие
-              <select name="action">
+              <select name="action" aria-label="Действие">
                 <option value="">Все действия</option>
                 {Object.entries(actions).map(([v, t]) => (
                   <option value={v} key={v}>
@@ -181,7 +181,7 @@ export default function Directory({ audit }: { audit: boolean }) {
             </label>
             <label>
               Роль
-              <select name="role">
+              <select name="role" aria-label="Роль">
                 <option value="">Все роли</option>
                 <option value="viewer">Зритель</option>
                 <option value="admin">Администратор</option>
