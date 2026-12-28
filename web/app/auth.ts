@@ -92,6 +92,12 @@ async function authorized(path: string, method: string, body?: unknown) {
   }
   if (r.status === 401) return null;
   if (path.startsWith("admin/") && !r.ok) {
+    if (
+      !path.startsWith("admin/movies") &&
+      (r.status === 409 || r.status === 422)
+    ) {
+      throw new Error((await r.json()).error);
+    }
     const messages: Record<number, string> = {
       403: "Доступ только для администратора.",
       409: "Карточку уже изменили. Вернитесь к списку и откройте её заново.",
@@ -103,6 +109,16 @@ async function authorized(path: string, method: string, body?: unknown) {
   }
   check(r);
   return r;
+}
+
+export async function scheduleAPI<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const r = await authorized("admin/" + path, method, body);
+  if (!r) throw new Error("Сессия истекла. Войдите снова.");
+  return r.json();
 }
 
 export async function adminMovies<T>(id?: number, data?: FormData): Promise<T> {

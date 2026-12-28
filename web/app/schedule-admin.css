@@ -1,0 +1,95 @@
+.management a,
+.admin-tabs button {
+  padding: 9px 15px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+.management [aria-current="page"],
+.admin-tabs [aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--accent);
+}
+.management {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+}
+.planner {
+  width: min(680px, 100%);
+  margin: auto;
+}
+.planner fieldset {
+  min-width: 0;
+}
+.planner select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 11px;
+  font-size: 16px;
+}
+.plan-list article {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.plan-list article div {
+  min-width: 0;
+}
+.plan-list article span,
+.plan-list article p {
+  font-size: 14px;
+  color: var(--muted);
+}
+.plan-list strong {
+  color: var(--accent);
+}
+.layout-editor .row {
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.layout-editor .row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.layout-editor input[type="number"] {
+  width: 82px;
+}
+.planner .cancel-show {
+  color: var(--red);
+}
+.planner :disabled {
+  opacity: 0.75;
+}
+@media (max-width: 560px) {
+  .admin-tabs,
+  .management,
+  .layout-editor .row {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .admin-tabs button,
+  .management a {
+    padding: 8px;
+  }
+  .plan-list article {
+    gap: 10px;
+  }
+  .plan-list .grow {
+    width: 100%;
+  }
+  .layout-editor input[type="number"] {
+    width: 60px;
+  }
+  .layout-editor button {
+    font-size: 13px;
+  }
+}

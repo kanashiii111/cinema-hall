@@ -31,6 +31,8 @@ viewer='{"email":"registration@example.org","password":"ci-test-password"}'
 token=$(request -f -c "$jar" --json "$viewer" "$auth/login" | jq -er .access_token)
 bearer="Authorization: Bearer $token"
 test "$(status -H "$bearer" "$admin")" = 403
+test "$(status -H "$bearer" https://localhost/api/v1/admin/schedule)" = 403
+test "$(status -H "$bearer" -X POST https://localhost/api/v1/admin/screenings)" = 403
 test "$(status -H "$bearer" https://localhost/api/v1/admin/movies)" = 403
 test "$(status -H "$bearer" -X POST https://localhost/api/v1/admin/movies)" = 403
 test "$(status -H "$bearer" -X PATCH --json '{"role":"admin"}' "$auth/me")" = 400
@@ -65,6 +67,27 @@ request -f "https://localhost/media/$key" | cmp - "$poster"
 stale=$(jq -nc --arg revision "$revision" '{revision:$revision,title:"Stale",description:"Old",genres:["Drama"],rating:7,age_limit:6,duration_min:85,is_published:false}')
 test "$(status -H "Authorization: Bearer $token" -X PUT --form-string "movie=$stale" "$admin_movies/$id")" = 409
 request -f "$movies/$id" | jq -e --arg key "$key" '.poster_key==$key and .title!="Stale"'
+
+# Two administrators race for the same hall. Only one request can win.
+api=https://localhost/api/v1/admin
+auth_header="Authorization: Bearer $token"
+plan=$(request -f -H "$auth_header" "$api/schedule")
+hall=$(jq -er '.halls[]|select(.name=="Синий")|.id' <<< "$plan")
+screening=$(jq -nc --argjson movie "$id" --argjson hall "$hall" '{movie_id:$movie,hall_id:$hall,starts_at:"2099-04-10T16:30:00+03:00",base_price:"199.90"}')
+test "$(status -H "$auth_header" --json "$(jq '.base_price="99.999"' <<< "$screening")" "$api/screenings")" = 422
+status -H "$auth_header" --json "$screening" "$api/screenings" > "$RUNNER_TEMP/first" &
+first=$!
+status -H "$auth_header" --json "$screening" "$api/screenings" > "$RUNNER_TEMP/second" &
+second=$!
+wait "$first"
+wait "$second"
+codes=$(cat "$RUNNER_TEMP/first" "$RUNNER_TEMP/second")
+[[ "$codes" == 200409 || "$codes" == 409200 ]]
+saved=$(request -f -H "$auth_header" "$api/schedule" | jq -ec '.shows[]|select(.base_price=="199.90")')
+target="$api/screenings/$(jq -er .id <<< "$saved")"
+body=$(jq -c '{movie_id,hall_id,starts_at,revision,base_price:"225.00"}' <<< "$saved")
+test "$(status -H "$auth_header" -X PUT --json "$body" "$target")" = 200
+test "$(status -H "$auth_header" -X PUT --json "$body" "$target")" = 409
 
 # Changing the client-supplied header must not bypass Caddy's limit.
 for i in {1..11}; do

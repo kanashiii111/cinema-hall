@@ -101,7 +101,8 @@ jobs:
         working-directory: web
         run: |
           npm ci
-          npx playwright test --reporter=list
+          npx playwright test --grep-invert @planner --reporter=list
+          npx playwright test --grep @planner --reporter=list
       - name: Verify HTTPS, dependencies and backups
         run: |
           compose() { docker compose --env-file .env.example "$@"; }

@@ -9,6 +9,7 @@ import { session, logout, type User } from "./auth";
 import Catalog from "./catalog";
 import MovieAdmin from "./movie-admin";
 import Schedule from "./schedule";
+import ScheduleAdmin from "./schedule-admin";
 
 export default function Page() {
   return (
@@ -41,9 +42,9 @@ function Portal() {
     if (!account) throw new Error("Не удалось восстановить сессию.");
     notify("");
     update(account);
-    if (path !== "/admin") router.replace("/account");
+    if (!admin) router.replace("/account");
   }
-  const admin = path === "/admin";
+  const admin = path === "/admin" || path === "/admin/schedule";
   const movie = path.match(/^\/movies\/(\d+)$/);
   let content: React.ReactNode = <Catalog id={movie?.[1]} />;
   const showing = path.match(/^\/seats\/(\d+)$/);
@@ -63,7 +64,30 @@ function Portal() {
           Доступ только для администратора. Выйдите, чтобы сменить аккаунт.
         </p>
       );
-    else if (admin) content = <MovieAdmin key={user.id} userId={user.id} />;
+    else if (admin)
+      content = (
+        <>
+          <div className="row management">
+            <Link
+              aria-current={path === "/admin" ? "page" : undefined}
+              href="/admin"
+            >
+              Фильмы
+            </Link>
+            <Link
+              aria-current={path === "/admin/schedule" ? "page" : undefined}
+              href="/admin/schedule"
+            >
+              Сеансы и залы
+            </Link>
+          </div>
+          {path === "/admin" ? (
+            <MovieAdmin key={user.id} userId={user.id} />
+          ) : (
+            <ScheduleAdmin key={user.id} userId={user.id} />
+          )}
+        </>
+      );
     else
       content = (
         <>
