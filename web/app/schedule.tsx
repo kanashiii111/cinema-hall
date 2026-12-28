@@ -195,6 +195,7 @@ export default function Schedule({ id }: { id?: string }) {
         <label>
           Кинотеатр
           <select
+            aria-label="Кинотеатр"
             value={cinema}
             onChange={(e) => {
               setCinema(e.target.value);
@@ -213,7 +214,7 @@ export default function Schedule({ id }: { id?: string }) {
         </label>
         <label>
           Зал
-          <select value={hall} onChange={(e) => setHall(e.target.value)}>
+          <select aria-label="Зал" value={hall} onChange={(e) => setHall(e.target.value)}>
             <option value="">Все залы</option>
             {[
               ...new Map(
