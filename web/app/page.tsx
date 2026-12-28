@@ -1,10 +1,127 @@
-export default function Home() {
+"use client";
+import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
+import { Moon, Play, Sun } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Login, Provider, Profile } from "./client";
+import { session, logout, type User } from "./auth";
+
+export default function Page() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-4xl items-center px-6 py-14">
-      <section className="space-y-3">
-        <h1 className="text-4xl font-semibold tracking-tight">СинемаХолл</h1>
-        <p className="text-lg text-neutral-600">Веб-портал сети кинотеатров</p>
-      </section>
-    </main>
+    <Provider>
+      <Portal />
+    </Provider>
+  );
+}
+
+function Portal() {
+  const path = usePathname();
+  const router = useRouter();
+  const cache = useQueryClient();
+  const [message, notify] = useState("");
+  const {
+    data: user,
+    isPending,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["session"],
+    queryFn: session,
+    staleTime: Infinity,
+  });
+  function update(value: User | null) {
+    cache.setQueryData(["session"], value);
+  }
+  async function done() {
+    const account = await session();
+    if (!account) throw new Error("Не удалось восстановить сессию.");
+    notify("");
+    update(account);
+    if (path !== "/admin") router.replace("/account");
+  }
+  const admin = path === "/admin";
+  let content: React.ReactNode = <h1>Афиша</h1>;
+  if (path !== "/") {
+    if (isPending) content = <p role="status">Загрузка…</p>;
+    else if (error)
+      content = (
+        <section role="alert">
+          {error.message} <button onClick={() => refetch()}>Повторить</button>
+        </section>
+      );
+    else if (!user) content = <Login admin={admin} done={done} />;
+    else if (admin && user.role !== "admin")
+      content = (
+        <p role="alert">
+          Доступ только для администратора. Выйдите, чтобы сменить аккаунт.
+        </p>
+      );
+    else
+      content = (
+        <>
+          {admin && <h1>Администратор</h1>}
+          <Profile
+            key={user.id}
+            user={user}
+            update={update}
+            changed={() => {
+              update(null);
+              notify("Пароль изменён. Войдите снова.");
+            }}
+          />
+        </>
+      );
+  }
+  return (
+    <>
+      <header>
+        <nav>
+          <Link className="brand" href="/">
+            <Play fill="currentColor" size={32} />
+            СинемаХолл
+          </Link>
+          <Link aria-current={path === "/" ? "page" : undefined} href="/">
+            Афиша
+          </Link>
+          {user?.role === "admin" && <Link href="/admin">Управление</Link>}
+          <span className="grow" />
+          <button
+            className="theme"
+            aria-label="Сменить тему"
+            onClick={() => {
+              const dark = document.documentElement.classList.toggle("dark");
+              localStorage.theme = dark ? "dark" : "light";
+            }}
+          >
+            <Moon size={20} />
+            <Sun size={20} />
+          </button>
+          <Link className="outline-btn" href={user ? "/account" : "/login"}>
+            {user ? "Профиль" : "Войти"}
+          </Link>
+          {user && (
+            <button
+              onClick={async () => {
+                try {
+                  await logout();
+                  update(null);
+                  notify("");
+                  router.replace("/login");
+                } catch (err) {
+                  notify((err as Error).message);
+                }
+              }}
+            >
+              Выйти
+            </button>
+          )}
+        </nav>
+      </header>
+      <main>
+        {message && <p role="status">{message}</p>}
+        {content}
+      </main>
+    </>
   );
 }

@@ -88,6 +88,16 @@ jobs:
           SQL
           )"
           test "$schema_ready" = t
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Test account in Chrome
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright test auth.spec.ts --reporter=list
       - name: Verify HTTPS, dependencies and backups
         run: |
           compose() { docker compose --env-file .env.example "$@"; }
