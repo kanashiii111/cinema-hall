@@ -90,4 +90,8 @@ migrate goto 4
 migrate down 1
 migrate goto 4
 [[ $(sql -c "SELECT version FROM schema_migrations WHERE NOT dirty") == 4 ]]
+migrate goto 5
+migrate down 1
+migrate goto 5
+[[ $(sql -c "SELECT version FROM schema_migrations WHERE NOT dirty") == 5 ]]
 echo "Schema checks passed"

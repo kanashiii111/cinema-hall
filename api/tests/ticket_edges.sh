@@ -95,6 +95,38 @@ test "$(jq -r .id "$response")" = "$order"
 test "$(db "SELECT total_amount FROM orders WHERE id=$order")" = 199999999.98
 test "$(db "SELECT count(*) FROM order_status_changes WHERE order_id=$order")" = 1
 test "$(db "SELECT count(*) FROM ticket_status_changes c JOIN tickets t ON c.ticket_id=t.id WHERE order_id=$order AND to_status='valid'")" = 2
+echo "Ticket ownership, duplicate requests, rejection, partial return and check-in"
+ticket=$(db "SELECT id FROM tickets WHERE order_id=$order AND seat_id<>$seat")
+otherTicket=$(db "SELECT id FROM tickets WHERE order_id=$order AND seat_id=$seat")
+path="tickets/$ticket/cancellations"
+expect 404 "$b" POST "$path" '{}'
+expect 201 "$a" POST "$path" '{"reason":"Смена планов"}'
+decision="admin/cancellations/$(jq -er .id "$response")/decision"
+expect 422 "$a" POST "$path" '{}'
+expect 403 "$a" GET admin/cancellations
+expect 200 "$admin" GET admin/cancellations
+jq -e --argjson id "$order" '.[]|select(.order_id==$id)|.can_approve' "$response"
+expect 200 "$admin" POST "$decision" '{"decision":"rejected"}'
+expect 409 "$admin" POST "$decision" '{"decision":"approved"}'
+expect 201 "$a" POST "$path" '{}'
+expect 200 "$admin" POST "admin/cancellations/$(jq -er .id "$response")/decision" '{"decision":"approved"}'
+test "$(db "SELECT status FROM tickets WHERE id=$ticket")" = cancelled
+test "$(db "SELECT status FROM orders WHERE id=$order")" = confirmed
+expect 201 "$a" POST "tickets/$otherTicket/cancellations" '{}'
+pending=$(jq -er .id "$response")
+released="{\"screening_id\":$show,\"seat_ids\":[$((seat+1))]}"
+expect 200 "$b" POST holds "$released"
+again=$(jq -ec --argjson id "$show" '{screening_id:$id,checkout_id}' "$response")
+expect 201 "$b" POST orders "$again"
+newOrder=$(jq -er .id "$response")
+newTicket=$(db "SELECT id FROM tickets WHERE order_id=$newOrder")
+expect 201 "$b" POST "tickets/$newTicket/cancellations" '{}'
+second=$(jq -er .id "$response")
+db "UPDATE screenings SET starts_at=now()+interval '29 minutes',ends_at=now()+interval '2 hours' WHERE id=$show"
+expect 422 "$admin" POST "admin/cancellations/$second/decision" '{"decision":"approved"}'
+db "UPDATE screenings SET starts_at='2098-01-01 10:00Z',ends_at='2098-01-01 12:00Z' WHERE id=$show"
+expect 200 "$admin" POST "admin/cancellations/$second/decision" '{"decision":"approved"}'
+test "$(db "SELECT status FROM orders WHERE id=$newOrder")" = cancelled
 echo "QR with cancelled tickets, cancelled or ended shows, history and audit"
 qr=$(db "SELECT qr_token FROM orders WHERE id=$order")
 scan 404 nonexistent
@@ -115,8 +147,58 @@ scan 422 "$qr"
 db "UPDATE tickets SET status='valid' WHERE order_id=$order AND seat_id=$seat"
 scan 200 "$qr"
 jq -e '.count==1' "$response"
+test "$(db "SELECT status FROM ticket_cancellations WHERE id=$pending")" = withdrawn
+expect 422 "$admin" POST "admin/cancellations/$pending/decision" '{"decision":"approved"}'
 scan 409 "$qr"
 test "$(db "SELECT count(*) FROM tickets WHERE order_id=$order AND status='cancelled'")" = 1
 test "$(db "SELECT count(*) FROM ticket_status_changes c JOIN tickets t ON c.ticket_id=t.id WHERE order_id=$order AND to_status='used'")" = 1
 test "$(db "SELECT count(*) FROM audit_log WHERE entity='order' AND entity_id=$order AND action='check_in'")" = 1
+echo "Exchange contention, replay, pending cancellation and transfer"
+future() {
+ db "INSERT INTO screenings(movie_id,hall_id,starts_at,ends_at,status,base_price)
+ SELECT movie_id,hall_id,'2098-02-$1 10:00Z','2098-02-$1 12:00Z','scheduled',455.50 FROM screenings WHERE id=$show RETURNING id"
+}
+src=$(future 01)
+dst=$(future 02)
+buy() {
+ expect 200 "$1" POST holds "{\"screening_id\":$src,\"seat_ids\":[$2]}"
+ expect 201 "$1" POST orders "$(jq -ec --argjson id "$src" '{screening_id:$id,checkout_id}' "$response")"
+ db "SELECT id FROM tickets WHERE order_id=$(jq -er .id "$response")"
+}
+ta=$(buy "$a" "$seat")
+tb=$(buy "$b" "$((seat+1))")
+swap() {
+ request -o "$RUNNER_TEMP/$5.json" -w '%{http_code}' -H "Authorization: Bearer $1" -H "Idempotency-Key: $3" \
+ --json "{\"target_screening_id\":$dst,\"target_seat_id\":$4}" "$base/tickets/$2/exchanges"
+}
+key=77777777-7777-4777-8777-777777777777
+test "$(swap "$b" "$ta" "$key" "$seat" foreign)" = 404
+test "$(swap "$a" "$ta" "$key" "$other" wrong)" = 422
+expect 201 "$a" POST "tickets/$ta/cancellations" '{}'
+test "$(swap "$a" "$ta" "$key" "$seat" pending)" = 422
+expect 200 "$admin" POST "admin/cancellations/$(jq -er .id "$response")/decision" '{"decision":"rejected"}'
+expect 200 "$b" POST holds "{\"screening_id\":$dst,\"seat_ids\":[$seat]}"
+test "$(swap "$a" "$ta" "$key" "$seat" held)" = 409
+jq -e '.code=="seat_unavailable"' "$RUNNER_TEMP/held.json"
+expect 204 "$b" DELETE holds "$(jq -ec --argjson id "$dst" '{screening_id:$id,checkout_id}' "$response")"
+swap "$a" "$ta" "$key" "$seat" left >"$RUNNER_TEMP/left.status" &
+pid=$!
+right=$(swap "$b" "$tb" "$key" "$seat" right)
+wait "$pid"
+left=$(cat "$RUNNER_TEMP/left.status")
+if [[ $left == 201 && $right == 409 ]]; then
+ winner=$a; oldTicket=$ta; loser=$tb; result=left
+elif [[ $right == 201 && $left == 409 ]]; then
+ winner=$b; oldTicket=$tb; loser=$ta; result=right
+else
+ echo "Exchange race: $left $right"; exit 1
+fi
+test "$(db "SELECT status FROM tickets WHERE id=$loser")" = valid
+test "$(swap "$winner" "$oldTicket" "$key" "$seat" replay)" = 200
+cmp "$RUNNER_TEMP/$result.json" "$RUNNER_TEMP/replay.json"
+test "$(swap "$winner" "$oldTicket" "$key" "$((seat+1))" conflict)" = 409
+jq -e '.code=="idempotency_key_conflict"' "$RUNNER_TEMP/conflict.json"
+replacement=$(jq -er .ticket_id "$RUNNER_TEMP/replay.json")
+test "$(db "SELECT count(*) FROM tickets t JOIN orders o ON o.id=t.order_id JOIN tickets n ON n.id=$replacement JOIN orders r ON r.id=n.order_id
+ WHERE t.id=$oldTicket AND t.status='exchanged' AND o.status='exchanged' AND n.status='valid' AND r.qr_token<>o.qr_token AND n.price=455.50 AND r.total_amount=n.price")" = 1
 echo "Ticket edge checks passed"

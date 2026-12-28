@@ -50,7 +50,9 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 			private.Get("/auth/me", me)
 			private.Patch("/auth/me", auth.updateProfile)
 			private.Post("/auth/password", auth.changePassword)
+			private.With(requireRole("viewer")).Post("/tickets/{id}/exchanges", films.exchange)
 			private.Get("/orders", films.orders)
+			private.With(requireRole("viewer")).Post("/tickets/{id}/cancellations", films.requestReturn)
 			private.With(requireRole("viewer")).Post("/holds", films.hold)
 			private.With(requireRole("viewer")).Delete("/holds", films.release)
 			private.With(requireRole("viewer")).Get("/holds/{id}", films.myHold)
@@ -58,6 +60,8 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 			private.Route("/admin", func(admin chi.Router) {
 				admin.Use(requireRole("admin"))
 				admin.Get("/me", me)
+				admin.Get("/cancellations", films.pending)
+				admin.Post("/cancellations/{id}/decision", films.decideReturn)
 				admin.Post("/orders/check-in", films.checkIn)
 				admin.Get("/schedule", films.editor)
 				admin.Post("/cinemas", films.write(saveCinema))

@@ -93,3 +93,30 @@
     padding-bottom: 12px;
   }
 }
+.return-note {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.exchange {
+  width: min(760px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: clamp(12px, 3vw, 28px);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  border-radius: 20px;
+}
+.exchange::backdrop {
+  background: rgb(10 16 30 / 62%);
+}
+.exchange select,
+.exchange .stack,
+.exchange label {
+  width: 100%;
+  min-width: 0;
+}
+.exchange .seat-plan {
+  max-height: 40dvh;
+}

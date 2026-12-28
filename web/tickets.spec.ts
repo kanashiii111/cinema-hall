@@ -181,6 +181,30 @@ test(
     await page.getByText("Заказать", { exact: true }).click();
     await expect(page.getByText("Заказ оформлен")).toBeVisible();
     await page.goto("/tickets");
+    await page.goto("/account");
+    await page.getByLabel("Скрывать QR до нажатия").check();
+    await page.getByLabel(/Открывать «Мои билеты»/).check();
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith("/auth/me") && r.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+    expect((await saved).ok()).toBeTruthy();
+    await page.goto("/tickets");
+    await expect(
+      page.getByRole("button", { name: "Действующие" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.getByText("Обменять", { exact: true }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog
+      .getByRole("button", { name: "Ряд 1, место 3", exact: true })
+      .click();
+    expect((await getSeats(request, show)).filter((s) => s.held)).toHaveLength(
+      0,
+    );
+    await dialog.getByText("Подтвердить обмен").click();
+    await expect(page.getByText("Обменён", { exact: true })).toBeVisible();
+    await expect(page.locator(".pass svg")).toHaveCount(0);
+    await page.getByText("Показать QR").click();
     const image = await page.locator(".pass svg").screenshot();
     const admin = await browser.newPage({ ignoreHTTPSErrors: true });
     await admin.goto("https://localhost/admin/scan");
@@ -199,6 +223,7 @@ test(
     await expect(admin.getByText("Проход уже отмечен.")).toBeVisible();
     await admin.close();
     await page.reload();
+    await page.getByRole("button", { name: "История", exact: true }).click();
     await expect(page.getByText("Использован", { exact: true })).toHaveCount(2);
   },
 );

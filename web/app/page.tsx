@@ -11,6 +11,7 @@ import MovieAdmin from "./movie-admin";
 import Schedule from "./schedule";
 import ScheduleAdmin from "./schedule-admin";
 import { Tickets, Scanner } from "./tickets";
+import { Returns } from "./returns";
 
 export default function Page() {
   return (
@@ -46,7 +47,10 @@ function Portal() {
     if (!admin && !showing && path !== "/tickets") router.replace("/account");
   }
   const admin =
-    path === "/admin" || path === "/admin/schedule" || path === "/admin/scan";
+    path === "/admin" ||
+    path === "/admin/schedule" ||
+    path === "/admin/scan" ||
+    path === "/admin/returns";
   const movie = path.match(/^\/movies\/(\d+)$/);
   let content: React.ReactNode = <Catalog id={movie?.[1]} />;
   const showing = path.match(/^\/seats\/(\d+)$/);
@@ -61,7 +65,8 @@ function Portal() {
         </section>
       );
     else if (!user) content = <Login admin={admin} done={done} />;
-    else if (path === "/tickets") content = <Tickets userId={user.id} />;
+    else if (path === "/tickets")
+      content = <Tickets key={user.id} user={user} />;
     else if (admin && user.role !== "admin")
       content = (
         <p role="alert">
@@ -90,8 +95,16 @@ function Portal() {
             >
               Проверка QR
             </Link>
+            <Link
+              href="/admin/returns"
+              aria-current={path === "/admin/returns" ? "page" : undefined}
+            >
+              Возвраты
+            </Link>
           </div>
-          {path === "/admin/scan" ? (
+          {path === "/admin/returns" ? (
+            <Returns />
+          ) : path === "/admin/scan" ? (
             <Scanner />
           ) : path === "/admin" ? (
             <MovieAdmin key={user.id} userId={user.id} />

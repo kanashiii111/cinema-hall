@@ -5,6 +5,8 @@ export type User = {
   full_name: string;
   phone: string;
   notify_enabled: boolean;
+  hide_qr: boolean;
+  hide_history: boolean;
 };
 
 const base = "/api/v1/auth/";
@@ -17,14 +19,18 @@ async function request(
   method: string,
   body?: unknown,
   token?: string,
+  key?: string,
 ) {
   const headers = new Headers();
   if (body && !(body instanceof FormData))
     headers.set("Content-Type", "application/json");
+  if (key) headers.set("Idempotency-Key", key);
   if (token) headers.set("Authorization", "Bearer " + token);
   try {
     return await fetch(
-      /^(admin\/|orders$|holds)/.test(path) ? "/api/v1/" + path : base + path,
+      /^(admin\/|tickets\/|orders$|holds)/.test(path)
+        ? "/api/v1/" + path
+        : base + path,
       {
         method,
         headers,
@@ -82,16 +88,24 @@ function renew() {
   return refreshing;
 }
 
-async function authorized(path: string, method: string, body?: unknown) {
+async function authorized(
+  path: string,
+  method: string,
+  body?: unknown,
+  key?: string,
+) {
   if (!access && !(await renew())) return null;
   const sent = access;
-  let r = await request(path, method, body, sent);
+  let r = await request(path, method, body, sent, key);
   if (r.status === 401) {
     if (sent === access && !(await renew())) return null;
-    r = await request(path, method, body, access);
+    r = await request(path, method, body, access, key);
   }
   if (r.status === 401) return null;
-  if (!r.ok && /^(admin\/orders|orders|holds)/.test(path)) {
+  if (
+    !r.ok &&
+    /^(admin\/(orders|cancellations)|tickets\/|orders|holds)/.test(path)
+  ) {
     const reason = await r.json().catch(() => null);
     throw Object.assign(new Error(reason?.error ?? "Ошибка заказа."), {
       status: r.status,
@@ -121,8 +135,9 @@ export async function ticketAPI<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  key?: string,
 ): Promise<T> {
-  const response = await authorized(path, method, body);
+  const response = await authorized(path, method, body, key);
   if (!response) throw new Error("Войдите в аккаунт заново.");
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -177,7 +192,8 @@ export async function saveProfile(form: FormData): Promise<User> {
   const r = await authorized("me", "PATCH", {
     full_name: form.get("full_name"),
     phone: form.get("phone"),
-    notify_enabled: form.has("notify_enabled"),
+    hide_qr: form.has("hide_qr"),
+    hide_history: form.has("hide_history"),
   });
   if (!r) throw new Error("Сессия истекла. Войдите снова.");
   return r.json();
