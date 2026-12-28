@@ -29,7 +29,7 @@ test("расписание, фильтры и схема зала", async ({ pag
   await expect(rows).toContainText(/350,5\s*₽/);
   await page.getByLabel("Начало с (МСК)").fill("00:00");
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByText("Схема зала", { exact: true }).click();
+  await page.getByText("Выбрать места", { exact: true }).click();
   await expect(page.getByLabel("Схема зала")).toBeVisible();
   await expect(page.locator(".seat-line")).toHaveCount(4);
   await expect(page.locator(".seat-line .vip")).toHaveCount(8);

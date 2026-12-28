@@ -166,6 +166,9 @@ func (s sessions) cleanup(ctx context.Context, logger *zap.Logger) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
+		if _, err := s.db.Exec(ctx, "DELETE FROM seat_holds WHERE expires_at<=now()"); err != nil && ctx.Err() == nil {
+			logger.Warn("hold cleanup", zap.Error(err))
+		}
 		if _, err := s.db.Exec(ctx, "DELETE FROM refresh_tokens WHERE expires_at<=now() OR revoked_at IS NOT NULL"); err != nil && ctx.Err() == nil {
 			logger.Warn("session cleanup", zap.Error(err))
 		}

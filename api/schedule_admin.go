@@ -215,6 +215,10 @@ func saveShow(r *http.Request, tx pgx.Tx, id int64) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
+		// A changed time, hall or price requires a new confirmation.
+		if _, err = tx.Exec(ctx, "DELETE FROM seat_holds WHERE screening_id=$1", id); err != nil {
+			return 0, err
+		}
 		if !cancel && p.Movie == old.Movie && p.Hall == old.Hall && p.Start.Equal(old.Start) {
 			// Price changes never rewrite issued tickets or the original end time.
 			_, err = tx.Exec(ctx, "UPDATE screenings SET base_price=$1::text::numeric WHERE id=$2", p.Price, id)

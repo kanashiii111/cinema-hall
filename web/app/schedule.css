@@ -81,7 +81,7 @@
   grid-auto-columns: 34px;
   align-items: center;
 }
-.seat-line span {
+.seat-line button {
   border-radius: 7px;
   padding: 6px 0;
   font-size: 14px;
