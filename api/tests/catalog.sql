@@ -2,6 +2,9 @@
 BEGIN;
 INSERT INTO cinemas(name,city,address) VALUES ('Маяк','Киров','ул. Ленина, 10') RETURNING id AS cinema_id \gset
 INSERT INTO halls(cinema_id,name) VALUES (:cinema_id,'Зал 1') RETURNING id AS hall_id \gset
+INSERT INTO seats(hall_id,row_no,seat_no,seat_type)
+SELECT :hall_id,r,n,CASE WHEN r=4 THEN 'vip' ELSE 'standard' END
+FROM generate_series(1,4) r CROSS JOIN generate_series(1,8) n;
 INSERT INTO genres(name) VALUES ('Фантастика') RETURNING id AS genre_id \gset
 INSERT INTO movies(title,description,rating,age_limit,duration_min,is_published)
 VALUES ('Орбита тишины','Радистка с орбитальной станции получает сообщение из будущего.',8.2,12,108,true)

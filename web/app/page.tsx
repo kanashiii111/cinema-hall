@@ -8,6 +8,7 @@ import { Login, Provider, Profile } from "./client";
 import { session, logout, type User } from "./auth";
 import Catalog from "./catalog";
 import MovieAdmin from "./movie-admin";
+import Schedule from "./schedule";
 
 export default function Page() {
   return (
@@ -45,7 +46,9 @@ function Portal() {
   const admin = path === "/admin";
   const movie = path.match(/^\/movies\/(\d+)$/);
   let content: React.ReactNode = <Catalog id={movie?.[1]} />;
-  if (path !== "/" && !movie) {
+  const showing = path.match(/^\/seats\/(\d+)$/);
+  if (path === "/schedule" || showing) content = <Schedule id={showing?.[1]} />;
+  else if (path !== "/" && !movie) {
     if (isPending) content = <p role="status">Загрузка…</p>;
     else if (error)
       content = (
@@ -86,6 +89,12 @@ function Portal() {
           </Link>
           <Link aria-current={path === "/" ? "page" : undefined} href="/">
             Афиша
+          </Link>
+          <Link
+            href="/schedule"
+            aria-current={path === "/schedule" ? "page" : undefined}
+          >
+            Расписание
           </Link>
           {user?.role === "admin" && <Link href="/admin">Управление</Link>}
           <span className="grow" />

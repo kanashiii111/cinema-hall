@@ -119,7 +119,9 @@ function Detail({ movie: m }: { movie: Movie }) {
               {s.city}, {s.address}
             </p>
           </div>
-          <strong>{price(s)}</strong>
+          <Link className="outline-btn" href={"/seats/" + s.id}>
+            {price(s)} · Схема зала
+          </Link>
         </div>
       ))}
     </>
@@ -263,7 +265,7 @@ export default function Catalog({ id }: { id?: string }) {
                   className="outline-btn"
                   key={s.id}
                   title={s.cinema}
-                  href={"/movies/" + m.id + "#show-" + s.id}
+                  href={"/seats/" + s.id}
                 >
                   {stamp.format(new Date(s.starts_at))} · {price(s)}
                 </Link>
