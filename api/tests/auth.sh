@@ -106,6 +106,9 @@ test "$(status -H "$auth_header" -X PUT --json "$(jq '.starts_at="2099-05-01T14:
 test "$(status -H "$auth_header" -X PUT --json "$body" "$target")" = 200
 test "$(db <<< "SELECT total_amount FROM orders WHERE qr_token='schedule-test'")" = 225.00
 
+# Only committed changes appear in the journal. Later edits must preserve earlier prices.
+test "$(db <<< "SELECT string_agg(action || '=' || (details->>'price'), ',' ORDER BY id) FROM audit_log WHERE entity='screening' AND entity_id=$show_id")" = 'create=199.90,update=225.00,update=300.00'
+
 # Changing the client-supplied header must not bypass Caddy's limit.
 for i in {1..11}; do
   code=$(status -H "X-Real-IP: 192.0.2.$i" --json '{}' "$auth/login")

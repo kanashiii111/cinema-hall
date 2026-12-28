@@ -219,6 +219,10 @@ func (s catalog) save(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err = recordChange(r, tx, "movie", id); err != nil {
+		fail(w, 500)
+		return
+	}
 	// An interrupted commit may have succeeded. Never delete referenced objects.
 	uploaded = nil
 	if tx.Commit(ctx) != nil {

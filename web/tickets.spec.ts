@@ -181,7 +181,8 @@ test(
     await page.getByText("Заказать", { exact: true }).click();
     await expect(page.getByText("Заказ оформлен")).toBeVisible();
     await page.goto("/tickets");
-    await page.goto("/account");
+    await expect(page.locator(".pass svg")).toBeVisible();
+    await page.getByRole("link", { name: "Профиль", exact: true }).click();
     await page.getByLabel("Скрывать QR до нажатия").check();
     await page.getByLabel(/Открывать «Мои билеты»/).check();
     const saved = page.waitForResponse(
@@ -221,6 +222,23 @@ test(
     await expect(admin.getByText("Проход разрешён")).toBeVisible();
     await scan();
     await expect(admin.getByText("Проход уже отмечен.")).toBeVisible();
+    const screening = await (
+      await request.get(api + "/screenings/" + show)
+    ).json();
+    const date = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Kirov",
+    }).format(new Date(screening.starts_at));
+    await admin.getByRole("link", { name: "Аналитика" }).click();
+    await admin.getByLabel("Сеансы с").fill(date);
+    await admin.getByLabel("По включительно").fill(date);
+    await admin
+      .locator(".report-filters select")
+      .last()
+      .selectOption(String(show));
+    await admin.getByRole("button", { name: "Сеансы", exact: true }).click();
+    const report = admin.locator(".report-table tbody tr");
+    await expect(report).toHaveCount(1);
+    await expect(report.locator("td").nth(2)).toHaveText("2");
     await admin.close();
     await page.reload();
     await page.getByRole("button", { name: "История", exact: true }).click();

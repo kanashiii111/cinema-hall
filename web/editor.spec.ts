@@ -17,6 +17,8 @@ test("черновик, публикация, правка и снятие с а
   await page.getByLabel("Электронная почта").fill("editor@example.org");
   await page.locator("input[type=password]").fill("catalog-ci-password");
   await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Сводка" })).toBeVisible();
+  await page.getByRole("link", { name: "Фильмы", exact: true }).click();
   await page.getByRole("button", { name: "Добавить фильм" }).click();
   await page.getByLabel("Название", { exact: true }).fill(title);
   await page.getByLabel("Описание").fill("Путешествие на север");
@@ -69,13 +71,11 @@ test("черновик, публикация, правка и снятие с а
     .locator("select")
     .filter({ hasText: "Загрузить видео" })
     .selectOption("file");
-  await page
-    .locator("input[name=trailer]")
-    .setInputFiles({
-      name: "clip.webm",
-      mimeType: "video/webm",
-      buffer: Buffer.from(clip),
-    });
+  await page.locator("input[name=trailer]").setInputFiles({
+    name: "clip.webm",
+    mimeType: "video/webm",
+    buffer: Buffer.from(clip),
+  });
   await page.getByText("Сохранить на афише").click();
   await expect(row).toBeVisible();
   expect((await list())[0].description).toBe("Новая версия");
@@ -85,4 +85,22 @@ test("черновик, публикация, правка и снятие с а
   await page.getByText("Снять с афиши").click();
   await expect(row).toContainText("Черновик");
   expect((await request.get("/api/v1/movies/" + movie.id)).status()).toBe(404);
+  await page.getByRole("link", { name: "Журнал аудита" }).click();
+  await page.getByLabel("Действие", { exact: true }).selectOption("update");
+  await page.getByRole("button", { name: "Найти" }).click();
+  const event = page.locator("tbody tr").filter({ hasText: title }).first();
+  await event.getByRole("button").click();
+  await expect(page.getByText("Подробности события")).toBeVisible();
+  await expect(page.getByText("Черновик", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Пользователи" }).click();
+  await page
+    .getByPlaceholder("Имя или электронная почта")
+    .fill("EDITOR@example.org");
+  await page.getByLabel("Роль", { exact: true }).selectOption("admin");
+  await page.getByRole("button", { name: "Найти" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.locator("tbody tr").getByRole("button").click();
+  await expect(
+    page.getByText(/Согласие на обработку данных получено/),
+  ).toBeVisible();
 });
