@@ -48,7 +48,7 @@ const invalid scheduleError = "Проверьте поля формы."
 
 type writeSchedule func(*http.Request, pgx.Tx, int64) (int64, error)
 
-func (s catalog) write(fn writeSchedule) http.HandlerFunc {
+func (s catalog) write(entity string, fn writeSchedule) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		var err error
@@ -67,6 +67,9 @@ func (s catalog) write(fn writeSchedule) http.HandlerFunc {
 		}
 		defer tx.Rollback(ctx)
 		id, err = fn(r, tx, id)
+		if err == nil {
+			err = recordChange(r, tx, entity, id)
+		}
 		if err == nil {
 			err = tx.Commit(ctx)
 		}

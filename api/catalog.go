@@ -66,7 +66,9 @@ func (s catalog) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, status)
 		return
 	}
-	result, err := s.db.Exec(ctx, "UPDATE movies SET poster_key=$1 WHERE id=$2", key, id)
+	result, err := s.db.Exec(ctx, `WITH changed AS (UPDATE movies SET poster_key=$1 WHERE id=$2 RETURNING title)
+ INSERT INTO audit_log(admin_id,action,entity,entity_id,details,created_at)
+ SELECT $3,'poster','movie',$2,jsonb_build_object('name',title),clock_timestamp() FROM changed`, key, id, current(r).ID)
 	if err != nil {
 		fail(w, 500)
 		return

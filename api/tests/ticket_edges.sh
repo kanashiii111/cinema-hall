@@ -209,4 +209,18 @@ expect 200 "$admin" GET "$report"
 jq -e 'length==2 and all(.[]; .orders==1 and .tickets==1 and .visits==0 and (.amount|tonumber)==455.50)' "$response"
 expect 200 "$admin" GET 'admin/analytics?from=2098-02-02&to=2098-02-02'
 jq -e --argjson id "$dst" 'length==1 and .[0].id==$id' "$response"
+echo "Admin access, user search, action filters and audit cursor"
+expect 401 "" GET admin/users
+expect 403 "$a" GET admin/users
+expect 403 "$a" GET admin/audit
+expect 422 "$admin" GET 'admin/users?role=unknown'
+expect 422 "$admin" GET 'admin/audit?before=-1'
+expect 422 "$admin" GET 'admin/audit?from=2026-02-30'
+expect 200 "$admin" GET 'admin/users?role=viewer&q=BORIS%40example.org'
+jq -e 'length==1 and .[0].email=="boris@example.org" and (.[0]|keys)==["consent_pd_at","created_at","email","id","name","role"]' "$response"
+expect 200 "$admin" GET 'admin/audit?action=check_in&admin=editor%40example.org'
+jq -e --argjson id "$order" 'all(.[]; .action=="check_in" and .email=="editor@example.org") and any(.[]; .entity_id==$id)' "$response"
+before=$(jq -er '.[0].id' "$response")
+expect 200 "$admin" GET "admin/audit?before=$before"
+jq -e --argjson id "$before" 'length>0 and all(.[]; .id<$id)' "$response"
 echo "Ticket edge checks passed"

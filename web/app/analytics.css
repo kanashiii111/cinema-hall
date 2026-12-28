@@ -52,3 +52,38 @@
 .report-table tbody tr:hover {
   background: var(--bg);
 }
+
+.day-chart {
+  overflow: auto;
+  max-height: 320px;
+}
+.day-chart > div {
+  display: grid;
+  grid-template-columns: 100px 1fr minmax(215px, auto);
+  gap: 16px;
+  align-items: center;
+  padding: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.day-chart i {
+  display: block;
+  background: var(--accent);
+  height: 9px;
+  border-radius: 0 5px 5px 0;
+}
+.day-chart i + i {
+  background: #d59430;
+  margin-top: 3px;
+}
+.report-filters .row {
+  align-self: end;
+}
+@media (max-width: 640px) {
+  .day-chart > div {
+    grid-template-columns: 94px 1fr;
+    gap: 6px;
+  }
+  .day-chart span {
+    grid-column: 1/-1;
+  }
+}

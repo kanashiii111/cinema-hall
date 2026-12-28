@@ -12,6 +12,7 @@ import Schedule from "./schedule";
 import ScheduleAdmin from "./schedule-admin";
 import { Tickets, Scanner } from "./tickets";
 import { Returns } from "./returns";
+import Directory from "./directory";
 import Analytics from "./analytics";
 
 export default function Page() {
@@ -49,6 +50,9 @@ function Portal() {
   }
   const admin =
     path === "/admin" ||
+    path === "/admin/movies" ||
+    path === "/admin/users" ||
+    path === "/admin/audit" ||
     path === "/admin/schedule" ||
     path === "/admin/analytics" ||
     path === "/admin/scan" ||
@@ -78,45 +82,37 @@ function Portal() {
     else if (admin)
       content = (
         <>
-          <div className="row management">
-            <Link
-              href="/admin/analytics"
-              aria-current={path === "/admin/analytics" ? "page" : undefined}
-            >
-              Аналитика
-            </Link>
-            <Link
-              aria-current={path === "/admin" ? "page" : undefined}
-              href="/admin"
-            >
-              Фильмы
-            </Link>
-            <Link
-              aria-current={path === "/admin/schedule" ? "page" : undefined}
-              href="/admin/schedule"
-            >
-              Сеансы и залы
-            </Link>
-            <Link
-              href="/admin/scan"
-              aria-current={path === "/admin/scan" ? "page" : undefined}
-            >
-              Проверка QR
-            </Link>
-            <Link
-              href="/admin/returns"
-              aria-current={path === "/admin/returns" ? "page" : undefined}
-            >
-              Возвраты
-            </Link>
-          </div>
-          {path === "/admin/analytics" ? (
+          <nav className="row management" aria-label="Разделы управления">
+            {Object.entries({
+              "/admin": "Сводка",
+              "/admin/analytics": "Аналитика",
+              "/admin/movies": "Фильмы",
+              "/admin/schedule": "Сеансы и залы",
+              "/admin/scan": "Проверка QR",
+              "/admin/returns": "Возвраты",
+              "/admin/users": "Пользователи",
+              "/admin/audit": "Журнал аудита",
+            }).map(([href, name]) => (
+              <Link
+                key={href}
+                href={href}
+                aria-current={path === href ? "page" : undefined}
+              >
+                {name}
+              </Link>
+            ))}
+          </nav>
+          {path === "/admin/users" || path === "/admin/audit" ? (
+            <Directory key={path + user.id} audit={path === "/admin/audit"} />
+          ) : path === "/admin" ? (
+            <Analytics key={"summary" + user.id} summary />
+          ) : path === "/admin/analytics" ? (
             <Analytics key={user.id} />
           ) : path === "/admin/returns" ? (
             <Returns />
           ) : path === "/admin/scan" ? (
             <Scanner />
-          ) : path === "/admin" ? (
+          ) : path === "/admin/movies" ? (
             <MovieAdmin key={user.id} userId={user.id} />
           ) : (
             <ScheduleAdmin key={user.id} userId={user.id} />
