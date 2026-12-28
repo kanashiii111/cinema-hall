@@ -37,6 +37,20 @@ make test-schema  # миграции и конкурентные записи в
 
 ## API v1
 
+### Афиша
+
+`GET /api/v1/movies` — опубликованные фильмы. Фильтры — `q`, `genre`, `cinema` (ID), `date` (YYYY-MM-DD, Europe/Kirov). Карточка — `GET /api/v1/movies/{id}`.
+
+Цена сеанса `base_price` передаётся строкой в рублях, например `"350.50"`. Для отчётов по заказам используйте `tickets.price` и `orders.total_amount` на момент заказа. Оплаты в приложении нет.
+
+Тестовые данные для пустой локальной БД после `make up` (однократно)
+
+```bash
+docker compose exec -T postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < api/tests/catalog.sql
+```
+
+### Регистрация
+
 Базовый путь — `/api/v1`. Служебные маршруты `/api/health`, `/api/ready` и внутренний `/metrics` без версии.
 
 Регистрация зрителя через локальный HTTPS с корневым сертификатом Caddy

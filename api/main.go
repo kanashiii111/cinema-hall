@@ -37,6 +37,8 @@ func routes(check func(context.Context) error) chi.Router {
 
 func mountV1(router chi.Router, register http.HandlerFunc, auth sessions) {
 	router.Route("/api/v1", func(v1 chi.Router) {
+		v1.Get("/movies", auth.movies)
+		v1.Get("/movies/{id}", auth.movies)
 		v1.Post("/auth/register", register)
 		v1.Post("/auth/login", auth.login)
 		v1.Post("/auth/refresh", auth.refresh)

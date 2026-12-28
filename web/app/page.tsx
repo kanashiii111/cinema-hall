@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Login, Provider, Profile } from "./client";
 import { session, logout, type User } from "./auth";
+import Catalog from "./catalog";
 
 export default function Page() {
   return (
@@ -41,8 +42,9 @@ function Portal() {
     if (path !== "/admin") router.replace("/account");
   }
   const admin = path === "/admin";
-  let content: React.ReactNode = <h1>Афиша</h1>;
-  if (path !== "/") {
+  const movie = path.match(/^\/movies\/(\d+)$/);
+  let content: React.ReactNode = <Catalog id={movie?.[1]} />;
+  if (path !== "/" && !movie) {
     if (isPending) content = <p role="status">Загрузка…</p>;
     else if (error)
       content = (
