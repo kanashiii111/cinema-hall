@@ -24,7 +24,9 @@ async function request(
   if (token) headers.set("Authorization", "Bearer " + token);
   try {
     return await fetch(
-      /^(admin\/|orders$|holds)/.test(path) ? "/api/v1/" + path : base + path,
+      /^(admin\/|tickets\/|orders$|holds)/.test(path)
+        ? "/api/v1/" + path
+        : base + path,
       {
         method,
         headers,
@@ -91,7 +93,10 @@ async function authorized(path: string, method: string, body?: unknown) {
     r = await request(path, method, body, access);
   }
   if (r.status === 401) return null;
-  if (!r.ok && /^(admin\/orders|orders|holds)/.test(path)) {
+  if (
+    !r.ok &&
+    /^(admin\/(orders|cancellations)|tickets\/|orders|holds)/.test(path)
+  ) {
     const reason = await r.json().catch(() => null);
     throw Object.assign(new Error(reason?.error ?? "Ошибка заказа."), {
       status: r.status,

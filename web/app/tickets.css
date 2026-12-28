@@ -93,3 +93,7 @@
     padding-bottom: 12px;
   }
 }
+.return-note {
+  width: 100%;
+  overflow-wrap: anywhere;
+}

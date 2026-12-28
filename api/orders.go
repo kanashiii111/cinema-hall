@@ -255,8 +255,11 @@ func (s catalog) orders(w http.ResponseWriter, r *http.Request) {
 	err := s.db.QueryRow(r.Context(), `SELECT coalesce(json_agg(item ORDER BY item.id DESC),'[]') FROM (
  SELECT o.id,o.status,CASE WHEN o.status='confirmed' AND s.status='scheduled' AND s.ends_at>now()
  AND EXISTS(SELECT 1 FROM tickets v WHERE v.order_id=o.id AND v.status='valid') THEN o.qr_token END AS qr_token,
- o.total_amount::text AS total,m.title,s.starts_at,h.name AS hall,c.name AS cinema,c.city,c.address,
- (SELECT json_agg(json_build_object('id',t.id,'row',p.row_no,'number',p.seat_no,'price',t.price::text,'status',t.status)
+ o.created_at,o.total_amount::text AS total,m.title,s.starts_at,h.name AS hall,c.name AS cinema,c.city,c.address,
+ (o.status='confirmed' AND s.starts_at>=now()+interval '30 minutes') AS return_open,
+ (SELECT json_agg(json_build_object('id',t.id,'row',p.row_no,'number',p.seat_no,'price',t.price::text,'status',t.status,
+ 'request',(SELECT json_build_object('status',x.status,'comment',x.decision_comment)
+ FROM ticket_cancellations x WHERE x.ticket_id=t.id ORDER BY x.id DESC LIMIT 1))
  ORDER BY p.row_no,p.seat_no) FROM tickets t JOIN seats p ON p.id=t.seat_id WHERE t.order_id=o.id) AS tickets
  FROM orders o JOIN screenings s ON s.id=o.screening_id JOIN movies m ON m.id=s.movie_id
  JOIN halls h ON h.id=s.hall_id JOIN cinemas c ON c.id=h.cinema_id
@@ -324,6 +327,13 @@ func (s catalog) checkIn(w http.ResponseWriter, r *http.Request) {
 		} else {
 			orderError(w, 422, "Действующих билетов нет.")
 		}
+		return
+	}
+	_, err = tx.Exec(ctx, `UPDATE ticket_cancellations SET status='withdrawn',decided_at=clock_timestamp(),
+ decision_comment='Проход по билету отмечен' WHERE status='pending' AND ticket_id IN
+ (SELECT id FROM tickets WHERE order_id=$1 AND status='used')`, id)
+	if err != nil {
+		fail(w, 500)
 		return
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO audit_log(admin_id,action,entity,entity_id,created_at) VALUES($1,'check_in','order',$2,now())`, current(r).ID, id)

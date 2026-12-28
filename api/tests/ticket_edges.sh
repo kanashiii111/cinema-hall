@@ -95,6 +95,38 @@ test "$(jq -r .id "$response")" = "$order"
 test "$(db "SELECT total_amount FROM orders WHERE id=$order")" = 199999999.98
 test "$(db "SELECT count(*) FROM order_status_changes WHERE order_id=$order")" = 1
 test "$(db "SELECT count(*) FROM ticket_status_changes c JOIN tickets t ON c.ticket_id=t.id WHERE order_id=$order AND to_status='valid'")" = 2
+echo "Ticket ownership, duplicate requests, rejection, partial return and check-in"
+ticket=$(db "SELECT id FROM tickets WHERE order_id=$order AND seat_id<>$seat")
+otherTicket=$(db "SELECT id FROM tickets WHERE order_id=$order AND seat_id=$seat")
+path="tickets/$ticket/cancellations"
+expect 404 "$b" POST "$path" '{}'
+expect 201 "$a" POST "$path" '{"reason":"Смена планов"}'
+decision="admin/cancellations/$(jq -er .id "$response")/decision"
+expect 422 "$a" POST "$path" '{}'
+expect 403 "$a" GET admin/cancellations
+expect 200 "$admin" GET admin/cancellations
+jq -e --argjson id "$order" '.[]|select(.order_id==$id)|.can_approve' "$response"
+expect 200 "$admin" POST "$decision" '{"decision":"rejected"}'
+expect 409 "$admin" POST "$decision" '{"decision":"approved"}'
+expect 201 "$a" POST "$path" '{}'
+expect 200 "$admin" POST "admin/cancellations/$(jq -er .id "$response")/decision" '{"decision":"approved"}'
+test "$(db "SELECT status FROM tickets WHERE id=$ticket")" = cancelled
+test "$(db "SELECT status FROM orders WHERE id=$order")" = confirmed
+expect 201 "$a" POST "tickets/$otherTicket/cancellations" '{}'
+pending=$(jq -er .id "$response")
+released="{\"screening_id\":$show,\"seat_ids\":[$((seat+1))]}"
+expect 200 "$b" POST holds "$released"
+again=$(jq -ec --argjson id "$show" '{screening_id:$id,checkout_id}' "$response")
+expect 201 "$b" POST orders "$again"
+newOrder=$(jq -er .id "$response")
+newTicket=$(db "SELECT id FROM tickets WHERE order_id=$newOrder")
+expect 201 "$b" POST "tickets/$newTicket/cancellations" '{}'
+second=$(jq -er .id "$response")
+db "UPDATE screenings SET starts_at=now()+interval '29 minutes',ends_at=now()+interval '2 hours' WHERE id=$show"
+expect 422 "$admin" POST "admin/cancellations/$second/decision" '{"decision":"approved"}'
+db "UPDATE screenings SET starts_at='2098-01-01 10:00Z',ends_at='2098-01-01 12:00Z' WHERE id=$show"
+expect 200 "$admin" POST "admin/cancellations/$second/decision" '{"decision":"approved"}'
+test "$(db "SELECT status FROM orders WHERE id=$newOrder")" = cancelled
 echo "QR with cancelled tickets, cancelled or ended shows, history and audit"
 qr=$(db "SELECT qr_token FROM orders WHERE id=$order")
 scan 404 nonexistent
@@ -115,6 +147,8 @@ scan 422 "$qr"
 db "UPDATE tickets SET status='valid' WHERE order_id=$order AND seat_id=$seat"
 scan 200 "$qr"
 jq -e '.count==1' "$response"
+test "$(db "SELECT status FROM ticket_cancellations WHERE id=$pending")" = withdrawn
+expect 422 "$admin" POST "admin/cancellations/$pending/decision" '{"decision":"approved"}'
 scan 409 "$qr"
 test "$(db "SELECT count(*) FROM tickets WHERE order_id=$order AND status='cancelled'")" = 1
 test "$(db "SELECT count(*) FROM ticket_status_changes c JOIN tickets t ON c.ticket_id=t.id WHERE order_id=$order AND to_status='used'")" = 1
