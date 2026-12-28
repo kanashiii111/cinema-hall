@@ -201,4 +201,12 @@ jq -e '.code=="idempotency_key_conflict"' "$RUNNER_TEMP/conflict.json"
 replacement=$(jq -er .ticket_id "$RUNNER_TEMP/replay.json")
 test "$(db "SELECT count(*) FROM tickets t JOIN orders o ON o.id=t.order_id JOIN tickets n ON n.id=$replacement JOIN orders r ON r.id=n.order_id
  WHERE t.id=$oldTicket AND t.status='exchanged' AND o.status='exchanged' AND n.status='valid' AND r.qr_token<>o.qr_token AND n.price=455.50 AND r.total_amount=n.price")" = 1
+echo "Analytics: role, date boundaries, exchanged tickets and actual admissions"
+report='admin/analytics?from=2098-02-01&to=2098-02-02'
+expect 403 "$a" GET "$report"
+expect 422 "$admin" GET 'admin/analytics?from=2098-02-02&to=2098-02-01'
+expect 200 "$admin" GET "$report"
+jq -e 'length==2 and all(.[]; .orders==1 and .tickets==1 and .visits==0 and (.amount|tonumber)==455.50)' "$response"
+expect 200 "$admin" GET 'admin/analytics?from=2098-02-02&to=2098-02-02'
+jq -e --argjson id "$dst" 'length==1 and .[0].id==$id' "$response"
 echo "Ticket edge checks passed"

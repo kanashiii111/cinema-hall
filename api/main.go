@@ -60,6 +60,7 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 			private.Route("/admin", func(admin chi.Router) {
 				admin.Use(requireRole("admin"))
 				admin.Get("/me", me)
+				admin.Get("/analytics", films.analytics)
 				admin.Get("/cancellations", films.pending)
 				admin.Post("/cancellations/{id}/decision", films.decideReturn)
 				admin.Post("/orders/check-in", films.checkIn)

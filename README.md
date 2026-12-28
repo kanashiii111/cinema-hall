@@ -71,6 +71,7 @@ docker compose exec -T postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POS
 | POST `/orders` | Те же два поля. Первый запрос возвращает 201, повторный — 200 с тем же ID |
 | GET `/orders` | Только заказы текущего пользователя, включая билеты и QR |
 | POST `/admin/orders/check-in` | `{"qr_token":"…"}`, требуется администратор |
+| GET `/admin/analytics?from=2026-12-01&to=2026-12-31` | Статистика по сеансам для `/admin/analytics`. Обе даты включительно по Кирову, до 366 дней |
 | POST `/tickets/{id}/exchanges` | Заголовок `Idempotency-Key` (UUID), JSON `{"target_screening_id":1,"target_seat_id":2}` |
 | POST `/tickets/{id}/cancellations` | Заявка владельца билета. Поле `reason` необязательно |
 | GET `/admin/cancellations` | Открытые заявки для страницы `/admin/returns` |

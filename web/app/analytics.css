@@ -1,0 +1,54 @@
+.analytics {
+  min-width: 0;
+  max-width: 100%;
+}
+.report-values,
+.report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 12px;
+}
+.report-filters label,
+.report-filters select,
+.report-filters input {
+  min-width: 0;
+  width: 100%;
+}
+.report-values strong {
+  display: block;
+  color: var(--accent);
+  font-size: 1.45rem;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.report-table {
+  overflow: auto;
+  max-height: 65vh;
+  padding: 0;
+}
+.report-table table {
+  width: 100%;
+  border-spacing: 0;
+}
+.report-table th,
+.report-table td {
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  padding: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.report-table th:first-child {
+  text-align: left;
+  white-space: normal;
+  min-width: 190px;
+}
+.report-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--soft);
+  color: var(--accent);
+}
+.report-table tbody tr:hover {
+  background: var(--bg);
+}

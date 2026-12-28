@@ -12,6 +12,7 @@ import Schedule from "./schedule";
 import ScheduleAdmin from "./schedule-admin";
 import { Tickets, Scanner } from "./tickets";
 import { Returns } from "./returns";
+import Analytics from "./analytics";
 
 export default function Page() {
   return (
@@ -49,6 +50,7 @@ function Portal() {
   const admin =
     path === "/admin" ||
     path === "/admin/schedule" ||
+    path === "/admin/analytics" ||
     path === "/admin/scan" ||
     path === "/admin/returns";
   const movie = path.match(/^\/movies\/(\d+)$/);
@@ -78,6 +80,12 @@ function Portal() {
         <>
           <div className="row management">
             <Link
+              href="/admin/analytics"
+              aria-current={path === "/admin/analytics" ? "page" : undefined}
+            >
+              Аналитика
+            </Link>
+            <Link
               aria-current={path === "/admin" ? "page" : undefined}
               href="/admin"
             >
@@ -102,7 +110,9 @@ function Portal() {
               Возвраты
             </Link>
           </div>
-          {path === "/admin/returns" ? (
+          {path === "/admin/analytics" ? (
+            <Analytics key={user.id} />
+          ) : path === "/admin/returns" ? (
             <Returns />
           ) : path === "/admin/scan" ? (
             <Scanner />
