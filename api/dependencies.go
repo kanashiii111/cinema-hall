@@ -12,17 +12,17 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func connect(ctx context.Context, cache *redis.Client) (*pgxpool.Pool, func(), func(context.Context) error, error) {
+func connect(ctx context.Context, cache *redis.Client) (catalog, func(), func(context.Context) error, error) {
 	db, err := pgxpool.New(ctx, "")
 	if err != nil {
-		return nil, nil, nil, err
+		return catalog{}, nil, nil, err
 	}
 	storage, err := minio.New(os.Getenv("MINIO_ENDPOINT"), &minio.Options{
 		Creds: credentials.NewStaticV4(os.Getenv("MINIO_ACCESS_KEY"), os.Getenv("MINIO_SECRET_KEY"), ""),
 	})
 	if err != nil {
 		db.Close()
-		return nil, nil, nil, err
+		return catalog{}, nil, nil, err
 	}
 	closeAll := func() { db.Close(); _ = cache.Close() }
 	check := func(parent context.Context) error {
@@ -43,5 +43,5 @@ func connect(ctx context.Context, cache *redis.Client) (*pgxpool.Pool, func(), f
 		}
 		return nil
 	}
-	return db, closeAll, check, nil
+	return catalog{db, storage}, closeAll, check, nil
 }

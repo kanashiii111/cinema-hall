@@ -35,10 +35,10 @@ func routes(check func(context.Context) error) chi.Router {
 	return router
 }
 
-func mountV1(router chi.Router, register http.HandlerFunc, auth sessions) {
+func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films catalog) {
 	router.Route("/api/v1", func(v1 chi.Router) {
-		v1.Get("/movies", auth.movies)
-		v1.Get("/movies/{id}", auth.movies)
+		v1.Get("/movies", films.movies)
+		v1.Get("/movies/{id}", films.movies)
 		v1.Post("/auth/register", register)
 		v1.Post("/auth/login", auth.login)
 		v1.Post("/auth/refresh", auth.refresh)
@@ -49,6 +49,7 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions) {
 			private.Patch("/auth/me", auth.updateProfile)
 			private.Post("/auth/password", auth.changePassword)
 			private.With(requireRole("admin")).Get("/admin/me", me)
+			private.With(requireRole("admin")).Post("/admin/movies/{id}/poster", films.upload)
 		})
 	})
 }
@@ -67,16 +68,16 @@ func main() {
 		return
 	}
 	cache := redis.NewClient(&redis.Options{Addr: os.Getenv("REDIS_ADDRESS")})
-	db, closeAll, check, err := connect(context.Background(), cache)
+	films, closeAll, check, err := connect(context.Background(), cache)
 	if err != nil {
 		logger.Fatal("configuration error", zap.Error(err))
 	}
 	defer closeAll()
 	router := routes(check)
-	auth := sessions{db, signingKey(), make(chan struct{}, 4)}
+	auth := sessions{films.db, signingKey(), make(chan struct{}, 4)}
 	router.Group(func(api chi.Router) {
 		api.Use(rateLimit(cache))
-		mountV1(api, registerHandler(viewerStore{db}.create), auth)
+		mountV1(api, registerHandler(viewerStore{films.db}.create), auth, films)
 	})
 	server := &http.Server{
 		Addr:              address,

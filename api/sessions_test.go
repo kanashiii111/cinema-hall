@@ -14,7 +14,7 @@ func TestSessionGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := routes(nil)
-	mountV1(router, registerHandler(nil), s)
+	mountV1(router, registerHandler(nil), s, catalog{})
 	for _, tc := range []struct {
 		method, path, auth string
 		code               int

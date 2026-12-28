@@ -1,7 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/json"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/minio/minio-go/v7"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,7 +40,57 @@ WHERE m.is_published AND ($1::bigint=0 OR m.id=$1)
  AND (($4=0 AND $5='') OR shows.items IS NOT NULL)
 ORDER BY m.title,m.id`
 
-func (s sessions) movies(w http.ResponseWriter, r *http.Request) {
+type catalog struct {
+	db      *pgxpool.Pool
+	storage *minio.Client
+}
+
+func (s catalog) upload(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		fail(w, 400)
+		return
+	}
+	const maxPoster = 5 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxPoster+65536)
+	file, _, err := r.FormFile("poster")
+	if err != nil {
+		fail(w, 400)
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxPoster+1))
+	if err != nil || len(data) > maxPoster {
+		fail(w, 422)
+		return
+	}
+	mime := http.DetectContentType(data)
+	ext := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[mime]
+	if ext == "" {
+		fail(w, 415)
+		return
+	}
+	key := "posters/" + rand.Text() + ext
+	ctx := r.Context()
+	_, err = s.storage.PutObject(ctx, "media", key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{ContentType: mime})
+	if err != nil {
+		fail(w, 503)
+		return
+	}
+	result, err := s.db.Exec(ctx, "UPDATE movies SET poster_key=$1 WHERE id=$2", key, id)
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	if result.RowsAffected() == 0 {
+		_ = s.storage.RemoveObject(ctx, "media", key, minio.RemoveObjectOptions{})
+		fail(w, 404)
+		return
+	}
+	respond(w, nil, map[string]string{"poster_key": key})
+}
+
+func (s catalog) movies(w http.ResponseWriter, r *http.Request) {
 	var id, cinema int64
 	var err error
 	if raw := chi.URLParam(r, "id"); raw != "" {

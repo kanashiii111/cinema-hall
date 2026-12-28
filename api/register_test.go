@@ -23,7 +23,7 @@ func TestRegister(t *testing.T) {
 		return nil
 	})
 	router := routes(nil)
-	mountV1(router, handler, sessions{})
+	mountV1(router, handler, sessions{}, catalog{})
 	for _, path := range []string{"/api/auth/register", "/api/v2/auth/register"} {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest("POST", path, nil))

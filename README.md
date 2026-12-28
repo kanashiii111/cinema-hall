@@ -43,6 +43,8 @@ make test-schema  # миграции и конкурентные записи в
 
 Цена сеанса `base_price` передаётся строкой в рублях, например `"350.50"`. Для отчётов по заказам используйте `tickets.price` и `orders.total_amount` на момент заказа. Оплаты в приложении нет.
 
+`POST /api/v1/admin/movies/{id}/poster` — Bearer администратора, multipart-поле `poster` (JPEG, PNG или WebP до 5 МиБ). URL файла — `/media/{poster_key}`.
+
 Тестовые данные для пустой локальной БД после `make up` (однократно)
 
 ```bash

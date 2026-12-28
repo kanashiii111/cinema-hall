@@ -49,6 +49,16 @@ printf '%s\n' 'admin-ci-password' | compose exec -T api api create-admin admin-c
 token=$(request -f --json '{"email":"admin-ci@example.org","password":"admin-ci-password"}' "$auth/login" | jq -er .access_token)
 request -f -H "Authorization: Bearer $token" "$admin" | jq -e '.role=="admin"'
 
+movies=https://localhost/api/v1/movies
+id=$(request -f "$movies" | jq -er '.[0].id')
+upload="https://localhost/api/v1/admin/movies/$id/poster"
+test "$(status -H "$bearer" -X POST "$upload")" = 401
+poster="$RUNNER_TEMP/poster.png"
+echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' | base64 -d > "$poster"
+key=$(request -f -H "Authorization: Bearer $token" -F "poster=@$poster" "$upload" | jq -er .poster_key)
+request -f "$movies/$id" | jq -e --arg key "$key" '.poster_key==$key'
+request -f "https://localhost/media/$key" | cmp - "$poster"
+
 # Changing the client-supplied header must not bypass Caddy's limit.
 for i in {1..11}; do
   code=$(status -H "X-Real-IP: 192.0.2.$i" --json '{}' "$auth/login")
