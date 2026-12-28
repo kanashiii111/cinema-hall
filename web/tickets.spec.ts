@@ -181,7 +181,8 @@ test(
     await page.getByText("Заказать", { exact: true }).click();
     await expect(page.getByText("Заказ оформлен")).toBeVisible();
     await page.goto("/tickets");
-    await page.goto("/account");
+    await expect(page.locator(".pass svg")).toBeVisible();
+    await page.getByRole("link", { name: "Профиль", exact: true }).click();
     await page.getByLabel("Скрывать QR до нажатия").check();
     await page.getByLabel(/Открывать «Мои билеты»/).check();
     const saved = page.waitForResponse(
