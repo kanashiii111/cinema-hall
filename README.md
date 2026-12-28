@@ -1,44 +1,104 @@
 # СинемаХолл
 
-## Локальный запуск
+## Запуск
 
-Нужны Docker с Compose и Make. Команда `make up` создаёт отсутствующий
-`.env` из `.env.example`, собирает образы, запускает миграции и создаёт
-бакеты MinIO. Локальные пароли из примера подходят только для разработки.
+Docker Compose v2, Make, Bash. Команды выполняются из корня репозитория.
 
-- [Портал](https://localhost/) доступен через Caddy на портах 80 и 443.
-- [Проверка процесса](https://localhost/api/health) возвращает 200.
-- [Готовность API](https://localhost/api/ready) возвращает 204 при доступности PostgreSQL, Redis и бакета media, при сбое возвращает 503.
-- [Grafana](http://127.0.0.1:3300/d/cinema) доступна на хосте. Логин `admin`, начальный пароль из `GRAFANA_PASSWORD` (по умолчанию `local-grafana`). Prometheus собирает метрики API, Caddy и самого Prometheus каждые 15 секунд.
+```bash
+make up
+make ps
+```
 
-Caddy выпускает сертификат localhost своим локальным центром сертификации.
-Для проверки без отключения TLS выполните
+`make up` создаёт недостающий `.env` из `.env.example`, собирает образы, запускает миграции и инициализирует MinIO. Пароли из примера — только для локальной разработки.
+
+- [Приложение](https://localhost/) · [Grafana](http://127.0.0.1:3300/d/cinema) (`admin`, пароль из `GRAFANA_PASSWORD`)
+- `GET /api/health` → `200` при работающем API
+- `GET /api/ready` → `204`, если доступны PostgreSQL, Redis и бакет `media`, иначе `503`
+
+| Задача | Команда |
+| --- | --- |
+| Смотреть логи API | `make logs SERVICE=api` |
+| Проверить миграции | `docker compose logs migrate` |
+| Перезапустить Caddy после правки Caddyfile | `make restart SERVICE=caddy` |
+| Пересобрать API после правок | `docker compose up -d --build api` |
+| Остановить стек с сохранением томов | `make down` |
+
+## Проверки перед PR
+
+Для локальных проверок нужны Go 1.26 и Node.js 22 с npm.
+
+```bash
+make setup        # .env и npm ci для web
+make check        # Compose config, go vet, ESLint, go test, сборка Next.js
+make test-schema  # миграции и конкурентные записи в отдельном PostgreSQL в Docker
+```
+
+Только Go-тесты — `make test`. Для одного теста — `(cd api && go test ./... -run '^TestRegister$' -v)`.
+
+## API v1
+
+Базовый путь — `/api/v1`. Служебные маршруты `/api/health`, `/api/ready` и внутренний `/metrics` без версии.
+
+Регистрация зрителя через локальный HTTPS с корневым сертификатом Caddy
 
 ```bash
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/cinema-root.crt
-curl --cacert /tmp/cinema-root.crt https://localhost/api/health
+curl -i --cacert /tmp/cinema-root.crt https://localhost/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"viewer@example.org","password":"local-test-pass","consent_pd":true}'
 ```
 
-Для браузера можно импортировать этот публичный корневой сертификат в локальное
-хранилище доверенных центров. Закрытые ключи остаются в томе caddy_data.
+Пароль — от 8 символов до 72 байт. Согласие обязательно. Роль `viewer` назначает сервер.
 
-Команды `make ps`, `make logs SERVICE=api`, `make down` показывают состояние,
-открывают логи и останавливают стек с сохранением томов. После правок
-конфигурации Caddy выполните `docker compose restart caddy`.
+| Код | Результат |
+| --- | --- |
+| `201` | Пользователь создан |
+| `400` | Некорректный JSON или лишнее поле |
+| `409` | Почта уже зарегистрирована |
+| `415` | Требуется `application/json` |
+| `422` | Проверьте почту, пароль и согласие |
+| `429` | Слишком много одновременных регистраций |
 
-## Хранилище и восстановление
+### Сессии
 
-Публичные файлы бакета media доступны по пути `/media/<ключ>`. Используйте его
-только для открытых материалов. Учётная запись cinema-api ограничена этим бакетом.
-Бакет backups закрыт. При старте backup и каждые 24 часа создаётся архив pg_dump
-в формате custom. После проверки оглавления и загрузки удаляются копии старше
-30 дней из backups/postgres. Для внеочередной копии выполните `make backup`.
+| Метод и путь | Вход | Ответ |
+| --- | --- | --- |
+| `POST /api/v1/auth/login` | JSON с `email` и `password` | `access_token`, `expires_in`, `token_type` и cookie |
+| `POST /api/v1/auth/refresh` | Cookie | Новые JWT и cookie, предыдущая пара отзывается |
+| `GET /api/v1/auth/me` | `Authorization: Bearer <JWT>` | `id`, `email`, `role` |
+| `POST /api/v1/auth/logout` | Cookie | `204`, сессия отозвана |
+| `PATCH /api/v1/auth/me` | Bearer, поля профиля | Обновлённый профиль |
+| `POST /api/v1/auth/password` | Bearer, `current_password`, `new_password` | `204`, повторный вход на всех устройствах |
+| `GET /api/v1/admin/me` | Bearer администратора | Профиль, для зрителя `403` |
 
-Пример восстановления в новую базу. Сначала получите список, затем замените
-имя архива в команде. Если база уже существует, создание завершится ошибкой.
+Поля профиля — `full_name` (до 150 символов), `phone` (7–15 цифр с необязательным `+`), `notify_enabled` (boolean). Пустая строка очищает имя или телефон. Пропущенные поля сохраняются.
+
+Создание нового администратора после получения согласия на обработку данных (Bash). Существующая учётная запись не изменится.
 
 ```bash
+read -rs -p 'Пароль: ' password
+printf '%s\n' "$password" | docker compose exec -T api api create-admin admin@example.org
+unset password
+```
+
+Redis ограничивает вход, регистрацию и смену пароля отдельно до 10 запросов за минуту на IP. Остальные маршруты v1 делят лимит 120. API принимает IP от Caddy, порт API напрямую не публикуйте. Ошибки обработчиков — JSON вида `{"error":"Unauthorized"}`.
+
+JWT действует 15 минут. Refresh хранится в Secure HttpOnly cookie 30 дней с последнего обновления. Выполняйте один refresh за раз.
+
+Без `JWT_SECRET` API генерирует ключ при старте. После перезапуска обновите JWT через refresh. Для постоянного ключа задайте в `.env` результат `openssl rand -hex 32`.
+
+## Бэкапы PostgreSQL
+
+`backup` запускает `pg_dump` при старте и каждые 24 часа. Срок хранения в закрытом бакете `backups` — 30 дней.
+
+```bash
+make backup
 docker compose exec backup mc ls local/backups/postgres/
+```
+
+Для восстановления замените имя архива в примере. База `cinema_restore` должна отсутствовать.
+
+```bash
 docker compose exec backup bash -euo pipefail -c '
   createdb cinema_restore
   mc cat local/backups/postgres/YYYYMMDDTHHMMSSZ.dump | pg_restore -e -d cinema_restore
@@ -46,22 +106,20 @@ docker compose exec backup bash -euo pipefail -c '
 '
 ```
 
-MinIO и PostgreSQL используют разные тома одного хоста. Для защиты от потери
-хоста нужна отдельная внешняя копия. Дампы PostgreSQL не включают медиафайлы.
+Бакет `media` публичный через `/media/<ключ>`. Дампы не содержат медиафайлов. PostgreSQL и MinIO находятся на одном хосте, поэтому храните внешнюю копию отдельно.
 
-## Staging и production
+## Деплой
 
-В GitHub Actions запустите CI вручную через Run workflow. Для staging выберите
-ветку dev, для production — master. Деплой запускается после проверок API,
-интерфейса и Compose. Обычные push и pull request запускают только проверки.
+GitHub Actions → CI → Run workflow. Выберите ветку и `target`. Деплой стартует после проверок. Push и PR запускают только CI.
 
-Для каждого окружения подготовьте отдельный сервер с Docker Compose, GitHub
-Environment и выделенный доверенный self-hosted runner с метками linux и
-staging либо production. Ограничьте доступ к runner и разрешённые ветки
-окружения. На сервере создайте доступный runner файл
-`/etc/cinema-hall/staging.env` либо `/etc/cinema-hall/production.env`
-по образцу .env.example. Замените все пароли уникальными случайными значениями
-до первого запуска. Настройте DNS и откройте TCP 80 и 443 для Caddy.
+| Ветка | target / GitHub Environment | Метки runner | Конфигурация на сервере |
+| --- | --- | --- | --- |
+| `dev` | `staging` | `self-hosted, linux, staging` | `/etc/cinema-hall/staging.env` |
+| `master` | `production` | `self-hosted, linux, production` | `/etc/cinema-hall/production.env` |
+
+Для каждого окружения используйте отдельный сервер с Docker Compose и выделенным runner. Ограничьте доступ к runner и разрешённые ветки в Environment.
+
+Перед первым запуском скопируйте `.env.example` в файл окружения, замените пароли и дайте runner доступ на чтение. Настройте DNS, откройте TCP 80 и 443 и укажите домен без схемы.
 
 ```dotenv
 SITE_HOST=cinema.example.org
@@ -69,7 +127,4 @@ HTTP_BIND=0.0.0.0:80
 HTTPS_BIND=0.0.0.0:443
 ```
 
-Укажите собственный домен без схемы. Caddy автоматически получает публичный
-сертификат. Grafana остаётся на loopback. Для удалённого доступа используйте
-SSH-туннель. При деплое Compose пересоздаёт контейнеры с сохранением томов,
-поэтому возможен короткий перерыв.
+Caddy получает сертификат автоматически. Grafana доступна через SSH-туннель. При пересоздании контейнеров возможен короткий простой.
