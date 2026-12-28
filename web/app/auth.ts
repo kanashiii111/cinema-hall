@@ -70,7 +70,7 @@ async function rotate() {
 function renew() {
   refreshing ??= (
     navigator.locks
-      ? navigator.locks.request("cinema-refresh", rotate)
+    ? Promise.resolve(navigator.locks.request("cinema-refresh", rotate))
       : rotate()
   ).finally(() => {
     refreshing = undefined;
