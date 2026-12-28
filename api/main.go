@@ -39,6 +39,8 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 	router.Route("/api/v1", func(v1 chi.Router) {
 		v1.Get("/movies", films.movies)
 		v1.Get("/movies/{id}", films.movies)
+		v1.Get("/screenings", films.schedule)
+		v1.Get("/screenings/{id}", films.schedule)
 		v1.Post("/auth/register", register)
 		v1.Post("/auth/login", auth.login)
 		v1.Post("/auth/refresh", auth.refresh)
@@ -51,6 +53,14 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 			private.Route("/admin", func(admin chi.Router) {
 				admin.Use(requireRole("admin"))
 				admin.Get("/me", me)
+				admin.Get("/schedule", films.editor)
+				admin.Post("/cinemas", films.write(saveCinema))
+				admin.Put("/cinemas/{id}", films.write(saveCinema))
+				admin.Post("/halls", films.write(saveHall))
+				admin.Put("/halls/{id}", films.write(saveHall))
+				admin.Post("/screenings", films.write(saveShow))
+				admin.Put("/screenings/{id}", films.write(saveShow))
+				admin.Delete("/screenings/{id}", films.write(saveShow))
 				admin.Get("/movies", films.adminList)
 				admin.Post("/movies", films.save)
 				admin.Put("/movies/{id}", films.save)
