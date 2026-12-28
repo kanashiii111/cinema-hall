@@ -61,7 +61,9 @@ test(
     expect((await (await request.get(item)).json()).seats).toHaveLength(30);
     await fill();
     await click("Сохранить");
-    await expect(page.getByRole("alert")).toContainText("Зал занят");
+    await expect(page.locator("form").getByRole("alert")).toContainText(
+      "Зал занят",
+    );
     await field("Начало (МСК)").fill("2099-02-02T01:03");
     await save();
     await expect(row).toHaveCount(2);

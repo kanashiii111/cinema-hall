@@ -89,6 +89,23 @@ body=$(jq -c '{movie_id,hall_id,starts_at,revision,base_price:"225.00"}' <<< "$s
 test "$(status -H "$auth_header" -X PUT --json "$body" "$target")" = 200
 test "$(status -H "$auth_header" -X PUT --json "$body" "$target")" = 409
 
+# A prior order locks structural changes, but future sales can have a new price.
+db() {
+  compose exec -T postgres sh -ec 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+}
+show_id=$(jq -er .id <<< "$saved")
+db <<SQL
+INSERT INTO orders(user_id,screening_id,status,qr_token,created_at,total_amount)
+SELECT id,$show_id,'confirmed','schedule-test',now(),225.00
+FROM users WHERE email='registration@example.org';
+SQL
+revision=$(request -f -H "$auth_header" "$api/schedule" | jq -er --argjson id "$show_id" '.shows[]|select(.id==$id)|.revision')
+body=$(jq -c --arg rev "$revision" '.revision=$rev | .base_price="300.00"' <<< "$body")
+test "$(status -H "$auth_header" -X DELETE --json "$body" "$target")" = 409
+test "$(status -H "$auth_header" -X PUT --json "$(jq '.starts_at="2099-05-01T14:00:00Z"' <<< "$body")" "$target")" = 409
+test "$(status -H "$auth_header" -X PUT --json "$body" "$target")" = 200
+test "$(db <<< "SELECT total_amount FROM orders WHERE qr_token='schedule-test'")" = 225.00
+
 # Changing the client-supplied header must not bypass Caddy's limit.
 for i in {1..11}; do
   code=$(status -H "X-Real-IP: 192.0.2.$i" --json '{}' "$auth/login")
