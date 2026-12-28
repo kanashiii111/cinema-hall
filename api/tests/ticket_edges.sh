@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Run only against the disposable Compose CI stack, after the browser tests.
+set -euo pipefail
+: "${GITHUB_ACTIONS:?CI only}"
+test "$GITHUB_ACTIONS" = true
+compose() { docker compose --env-file .env.example "$@"; }
+db() { compose exec -T postgres sh -ec 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<< "$1"; }
+base=https://localhost/api/v1
+request() { curl -sS --cacert "$RUNNER_TEMP/root.crt" "$@"; }
+login() { request -f --json "{\"email\":\"$1\",\"password\":\"$2\"}" "$base/auth/login" | jq -er .access_token; }
+a=$(login boris@example.org viewer-password)
+b=$(login anna@example.org viewer-password)
+admin=$(login editor@example.org catalog-ci-password)
+response="$RUNNER_TEMP/edge.json"
+expect() {
+  local expected=$1 actor=$2 method=$3 path=$4 data=${5:-} actual
+  local flags=()
+  if [[ -n "$data" ]]; then flags+=(--json "$data"); fi
+  actual=$(request -o "$response" -w '%{http_code}' -H "Authorization: Bearer $actor" -X "$method" "${flags[@]}" "$base/$path")
+  if [[ "$actual" != "$expected" ]]; then
+    echo "$method $path: expected $expected, got $actual" >&2
+    exit 1
+  fi
+}
+show=$(db "INSERT INTO screenings(movie_id,hall_id,starts_at,ends_at,status,base_price)
+ SELECT m.id,h.id,'2098-01-01 10:00Z','2098-01-01 12:00Z','scheduled',0
+ FROM movies m CROSS JOIN halls h WHERE m.title='Орбита тишины' AND h.name='Зал 1' RETURNING id")
+hall=$(db "SELECT hall_id FROM screenings WHERE id=$show")
+seat=$(db "SELECT min(id) FROM seats WHERE hall_id=$hall")
+other=$(db "SELECT min(id) FROM seats WHERE hall_id<>$hall")
+single="{\"screening_id\":$show,\"seat_ids\":[$seat]}"
+pair="{\"screening_id\":$show,\"seat_ids\":[$seat,$((seat+1))]}"
+hold() {
+  expect 200 "$a" POST holds "$pair"
+  payload=$(jq -ec --argjson id "$show" '{screening_id:$id,checkout_id}' "$response")
+}
+scan() { expect "$1" "$admin" POST admin/orders/check-in "{\"qr_token\":\"$2\"}"; }
+echo "Access, invalid input and mixed halls"
+expect 401 "" POST holds "$single"
+expect 403 "$admin" POST holds "$single"
+expect 401 "" GET orders
+expect 422 "$a" POST holds "{\"screening_id\":$show,\"seat_ids\":[]}"
+expect 422 "$a" POST holds '{"screening_id":-1,"seat_ids":[1]}'
+expect 400 "$a" POST holds '{"screening_id":1,"seat_ids":[1],"base_price":0}'
+expect 400 "$a" POST holds '{"seat_ids":["bad"]}'
+expect 409 "$a" POST holds "{\"screening_id\":$show,\"seat_ids\":[$seat,$other]}"
+expect 422 "$a" DELETE holds '{}'
+expect 422 "$a" POST orders '{}'
+expect 409 "$a" POST holds '{"screening_id":999999,"seat_ids":[1]}'
+test "$(db "SELECT count(*) FROM seat_holds WHERE screening_id=$show")" = 0
+
+echo "Ownership, two tabs, expiry, release and stale confirmation"
+hold
+jq -e '.total=="0.00" and (.seat_ids|length)==2' "$response"
+expect 409 "$a" POST holds "$single"
+expect 204 "$b" DELETE holds "$payload"
+expect 200 "$b" GET holds/$show
+test "$(cat "$response")" = null
+expect 409 "$b" POST holds "$single"
+db "UPDATE seat_holds SET expires_at=now() WHERE screening_id=$show"
+expect 409 "$a" POST orders "$payload"
+expect 200 "$a" GET holds/$show
+test "$(cat "$response")" = null
+old=$payload
+hold
+expect 409 "$a" POST orders "$old"
+expect 204 "$a" DELETE holds "$old"
+expect 409 "$b" POST holds "$single"
+expect 204 "$a" DELETE holds "$payload"
+expect 409 "$a" POST orders "$payload"
+
+echo "Price changes and removal from public catalog"
+hold
+expect 200 "$admin" GET admin/schedule
+update=$(jq -ec --argjson id "$show" '.shows[]|select(.id==$id)|{movie_id,hall_id,starts_at,revision,base_price:"99999999.99"}' "$response")
+expect 200 "$admin" PUT "admin/screenings/$show" "$update"
+expect 409 "$a" POST orders "$payload"
+hold
+movie=$(jq -r .movie_id <<< "$update")
+for state in false true; do
+  expect 200 "$admin" GET admin/movies
+  body=$(jq -ec --argjson id "$movie" --argjson state "$state" '.[]|select(.id==$id)|{title,description,genres,duration_min,rating,age_limit,revision,is_published:$state}' "$response")
+  request -f -H "Authorization: Bearer $admin" -X PUT --form-string "movie=$body" "$base/admin/movies/$movie" >/dev/null
+  if [[ "$state" == false ]];then
+    expect 404 "$a" GET screenings/$show
+    expect 409 "$a" POST holds "$pair"
+  fi
+done
+expect 409 "$a" POST orders "$payload"
+hold
+expect 201 "$a" POST orders "$payload"
+order=$(jq -er .id "$response")
+expect 200 "$a" POST orders "$payload"
+test "$(jq -r .id "$response")" = "$order"
+test "$(db "SELECT total_amount FROM orders WHERE id=$order")" = 199999999.98
+test "$(db "SELECT count(*) FROM order_status_changes WHERE order_id=$order")" = 1
+test "$(db "SELECT count(*) FROM ticket_status_changes c JOIN tickets t ON c.ticket_id=t.id WHERE order_id=$order AND to_status='valid'")" = 2
+echo "QR with cancelled tickets, cancelled or ended shows, history and audit"
+qr=$(db "SELECT qr_token FROM orders WHERE id=$order")
+scan 404 nonexistent
+scan 422 ""
+db "UPDATE screenings SET status='cancelled' WHERE id=$show"
+scan 422 "$qr"
+expect 409 "$b" POST holds "$single"
+db "UPDATE screenings SET status='scheduled',starts_at=now()-interval '2 hours',ends_at=now() WHERE id=$show"
+scan 422 "$qr"
+expect 200 "$a" GET orders
+jq -e --argjson id "$order" '.[]|select(.id==$id)|.qr_token==null' "$response"
+db "UPDATE screenings SET ends_at=now()+interval '1 hour' WHERE id=$show"
+expect 409 "$b" POST holds "$single"
+db "UPDATE orders SET status='cancelled' WHERE id=$order"
+scan 422 "$qr"
+db "UPDATE orders SET status='confirmed' WHERE id=$order; UPDATE tickets SET status='cancelled' WHERE order_id=$order"
+scan 422 "$qr"
+db "UPDATE tickets SET status='valid' WHERE order_id=$order AND seat_id=$seat"
+scan 200 "$qr"
+jq -e '.count==1' "$response"
+scan 409 "$qr"
+test "$(db "SELECT count(*) FROM tickets WHERE order_id=$order AND status='cancelled'")" = 1
+test "$(db "SELECT count(*) FROM ticket_status_changes c JOIN tickets t ON c.ticket_id=t.id WHERE order_id=$order AND to_status='used'")" = 1
+test "$(db "SELECT count(*) FROM audit_log WHERE entity='order' AND entity_id=$order AND action='check_in'")" = 1
+echo "Ticket edge checks passed"

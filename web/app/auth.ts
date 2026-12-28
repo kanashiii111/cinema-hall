@@ -24,7 +24,7 @@ async function request(
   if (token) headers.set("Authorization", "Bearer " + token);
   try {
     return await fetch(
-      path.startsWith("admin/") ? "/api/v1/" + path : base + path,
+      /^(admin\/|orders$|holds)/.test(path) ? "/api/v1/" + path : base + path,
       {
         method,
         headers,
@@ -91,6 +91,12 @@ async function authorized(path: string, method: string, body?: unknown) {
     r = await request(path, method, body, access);
   }
   if (r.status === 401) return null;
+  if (!r.ok && /^(admin\/orders|orders|holds)/.test(path)) {
+    const reason = await r.json().catch(() => null);
+    throw Object.assign(new Error(reason?.error ?? "Ошибка заказа."), {
+      status: r.status,
+    });
+  }
   if (path.startsWith("admin/") && !r.ok) {
     if (
       !path.startsWith("admin/movies") &&
@@ -109,6 +115,16 @@ async function authorized(path: string, method: string, body?: unknown) {
   }
   check(r);
   return r;
+}
+
+export async function ticketAPI<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const response = await authorized(path, method, body);
+  if (!response) throw new Error("Войдите в аккаунт заново.");
+  return response.status === 204 ? (undefined as T) : response.json();
 }
 
 export async function scheduleAPI<T>(

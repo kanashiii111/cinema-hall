@@ -12,7 +12,8 @@ const scheduleSQL = `
 SELECT s.id,s.movie_id,s.hall_id,s.starts_at,s.ends_at,s.base_price::text AS base_price,
  m.title,m.age_limit,h.name AS hall,c.name AS cinema,c.city,c.address,c.id AS cinema_id,
  CASE WHEN $1::bigint>0 THEN coalesce((
-   SELECT json_agg(json_build_object('row',p.row_no,'number',p.seat_no,'type',p.seat_type,
+   SELECT json_agg(json_build_object('id',p.id,'row',p.row_no,'number',p.seat_no,'type',p.seat_type,
+     'held',EXISTS(SELECT 1 FROM seat_holds b WHERE b.screening_id=s.id AND b.seat_id=p.id AND b.expires_at>now()),
      'occupied',EXISTS(SELECT 1 FROM tickets t WHERE t.screening_id=s.id AND t.seat_id=p.id
                        AND t.status IN ('valid','used'))) ORDER BY p.row_no,p.seat_no)
    FROM seats p WHERE p.hall_id=s.hall_id

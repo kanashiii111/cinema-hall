@@ -10,6 +10,7 @@ import Catalog from "./catalog";
 import MovieAdmin from "./movie-admin";
 import Schedule from "./schedule";
 import ScheduleAdmin from "./schedule-admin";
+import { Tickets, Scanner } from "./tickets";
 
 export default function Page() {
   return (
@@ -42,13 +43,15 @@ function Portal() {
     if (!account) throw new Error("Не удалось восстановить сессию.");
     notify("");
     update(account);
-    if (!admin) router.replace("/account");
+    if (!admin && !showing && path !== "/tickets") router.replace("/account");
   }
-  const admin = path === "/admin" || path === "/admin/schedule";
+  const admin =
+    path === "/admin" || path === "/admin/schedule" || path === "/admin/scan";
   const movie = path.match(/^\/movies\/(\d+)$/);
   let content: React.ReactNode = <Catalog id={movie?.[1]} />;
   const showing = path.match(/^\/seats\/(\d+)$/);
-  if (path === "/schedule" || showing) content = <Schedule id={showing?.[1]} />;
+  if (path === "/schedule" || showing)
+    content = <Schedule id={showing?.[1]} user={user} done={done} />;
   else if (path !== "/" && !movie) {
     if (isPending) content = <p role="status">Загрузка…</p>;
     else if (error)
@@ -58,6 +61,7 @@ function Portal() {
         </section>
       );
     else if (!user) content = <Login admin={admin} done={done} />;
+    else if (path === "/tickets") content = <Tickets userId={user.id} />;
     else if (admin && user.role !== "admin")
       content = (
         <p role="alert">
@@ -80,8 +84,16 @@ function Portal() {
             >
               Сеансы и залы
             </Link>
+            <Link
+              href="/admin/scan"
+              aria-current={path === "/admin/scan" ? "page" : undefined}
+            >
+              Проверка QR
+            </Link>
           </div>
-          {path === "/admin" ? (
+          {path === "/admin/scan" ? (
+            <Scanner />
+          ) : path === "/admin" ? (
             <MovieAdmin key={user.id} userId={user.id} />
           ) : (
             <ScheduleAdmin key={user.id} userId={user.id} />
@@ -91,6 +103,9 @@ function Portal() {
     else
       content = (
         <>
+          <Link className="back" href="/tickets">
+            Мои билеты →
+          </Link>
           <Profile
             key={user.id}
             user={user}
@@ -121,6 +136,7 @@ function Portal() {
             Расписание
           </Link>
           {user?.role === "admin" && <Link href="/admin">Управление</Link>}
+          {user?.role === "viewer" && <Link href="/tickets">Мои билеты</Link>}
           <span className="grow" />
           <button
             className="theme"

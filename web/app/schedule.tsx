@@ -3,14 +3,18 @@ import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import "./schedule.css";
+import { SeatPicker } from "./tickets";
+import type { User } from "./auth";
 
-type Seat = {
+export type Seat = {
+  id: number;
+  held: boolean;
   row: number;
   number: number;
   type: "standard" | "vip";
   occupied: boolean;
 };
-type Show = {
+export type Show = {
   id: number;
   movie_id: number;
   hall_id: number;
@@ -56,12 +60,8 @@ async function load(id?: string): Promise<Show[]> {
   return id ? [data] : data;
 }
 
-function Hall({ show: s }: { show: Show }) {
-  const rows = new Map<number, Seat[]>();
-  for (const seat of s.seats ?? []) {
-    if (!rows.has(seat.row)) rows.set(seat.row, []);
-    rows.get(seat.row)!.push(seat);
-  }
+type Visitor = { user?: User | null; done: () => Promise<void> };
+function Hall({ show: s, user, done }: { show: Show } & Visitor) {
   const start = new Date(s.starts_at);
   return (
     <>
@@ -83,44 +83,16 @@ function Hall({ show: s }: { show: Show }) {
         </strong>
         <span>Билет {rub.format(Number(s.base_price))}</span>
       </div>
-      <section className="card hall-map" aria-label="Схема зала">
-        {rows.size ? (
-          <>
-            <div className="screen">Экран</div>
-            <div className="seat-plan">
-              {Array.from(rows, ([n, seats]) => (
-                <div key={n} className="seat-line">
-                  <small>Ряд {n}</small>
-                  {seats.map((seat) => (
-                    <span
-                      key={seat.number}
-                      style={{ gridColumn: seat.number + 1 }}
-                      className={seat.occupied ? "occupied" : seat.type}
-                      title={
-                        seat.occupied
-                          ? "Занято"
-                          : seat.type === "vip"
-                            ? "VIP"
-                            : "Стандарт"
-                      }
-                    >
-                      {seat.number}
-                    </span>
-                  ))}
-                </div>
-              ))}
-            </div>
-            <p>Стандарт · VIP · Занятые места отмечены серым</p>
-          </>
-        ) : (
-          <p>Для этого зала ещё нет схемы.</p>
-        )}
-      </section>
+      <SeatPicker key={s.id} show={s} user={user} done={done} />
     </>
   );
 }
 
-export default function Schedule({ id }: { id?: string }) {
+export default function Schedule({
+  id,
+  user,
+  done,
+}: { id?: string } & Visitor) {
   const {
     data: all = [],
     isPending,
@@ -129,7 +101,7 @@ export default function Schedule({ id }: { id?: string }) {
   } = useQuery({
     queryKey: ["screenings", id],
     queryFn: () => load(id),
-    refetchInterval: 15000,
+    refetchInterval: id ? 3000 : 15000,
     refetchOnWindowFocus: true,
   });
   const [city, setCity] = useState(""),
@@ -147,7 +119,7 @@ export default function Schedule({ id }: { id?: string }) {
     );
   if (id)
     return all.length ? (
-      <Hall show={all[0]} />
+      <Hall show={all[0]} user={user} done={done} />
     ) : (
       <>
         <h1>Сеанс недоступен</h1>
@@ -214,7 +186,11 @@ export default function Schedule({ id }: { id?: string }) {
         </label>
         <label>
           Зал
-          <select aria-label="Зал" value={hall} onChange={(e) => setHall(e.target.value)}>
+          <select
+            aria-label="Зал"
+            value={hall}
+            onChange={(e) => setHall(e.target.value)}
+          >
             <option value="">Все залы</option>
             {[
               ...new Map(
@@ -285,7 +261,7 @@ export default function Schedule({ id }: { id?: string }) {
                 <td>{rub.format(Number(s.base_price))}</td>
                 <td>
                   <Link className="outline-btn" href={"/seats/" + s.id}>
-                    Схема зала
+                    Выбрать места
                   </Link>
                 </td>
               </tr>

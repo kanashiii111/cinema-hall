@@ -83,7 +83,7 @@ jobs:
           docker compose --env-file .env.example logs --no-color migrate
           schema_ready="$(
             docker compose --env-file .env.example exec -T postgres sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-          SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 2 AND NOT dirty)
+          SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 4 AND NOT dirty)
             AND to_regclass('public.ticket_exchanges') IS NOT NULL;
           SQL
           )"
@@ -101,7 +101,7 @@ jobs:
         working-directory: web
         run: |
           npm ci
-          npx playwright test --grep-invert @planner --reporter=list
+          npx playwright test --grep-invert '@planner|@tickets' --reporter=list
           npx playwright test --grep @planner --reporter=list
       - name: Verify HTTPS, dependencies and backups
         run: |
@@ -114,6 +114,16 @@ jobs:
           compose exec -T api wget -qO- http://127.0.0.1:8080/metrics | grep 'go_goroutines '
           compose run --rm --no-deps backup once
           curl --fail --retry 5 --retry-connrefused http://127.0.0.1:3300/api/health
+      - name: Verify ticket orders and QR in Chrome
+        run: |
+          # The previous suite intentionally exhausts the login limit in this disposable stack.
+          docker compose --env-file .env.example exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+          cd web
+          npx playwright test --grep @tickets --workers=1 --reporter=list
+      - name: Check reservation expiry, prices and admission
+        run: |
+          docker compose --env-file .env.example exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+          bash api/tests/ticket_edges.sh
       - if: failure()
         run: docker compose --env-file .env.example logs
       - if: always()
