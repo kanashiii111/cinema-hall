@@ -101,7 +101,7 @@ jobs:
         working-directory: web
         run: |
           npm ci
-          npx playwright test --grep-invert '@planner|@tickets' --reporter=list
+          npx playwright test --grep-invert '@planner|@tickets|@load' --reporter=list
           npx playwright test --grep @planner --reporter=list
       - name: Verify HTTPS, dependencies and backups
         run: |
@@ -124,6 +124,23 @@ jobs:
         run: |
           docker compose --env-file .env.example exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
           bash api/tests/ticket_edges.sh
+      - name: Measure concurrent orders and page latency
+        run: |
+          compose() { docker compose --env-file .env.example "$@"; }
+          db() { compose exec -T postgres sh -ec 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
+          compose exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+          LOAD_SHOW=$(db <<'SQL'
+          INSERT INTO screenings(movie_id,hall_id,starts_at,ends_at,status,base_price)
+          SELECT m.id,h.id,'2098-03-01 10:00Z','2098-03-01 12:00Z','scheduled',350.50
+          FROM movies m CROSS JOIN halls h JOIN cinemas c ON c.id=h.cinema_id
+          WHERE m.title='Орбита тишины' AND h.name='Зал 1' AND c.name='Маяк' RETURNING id;
+          SQL
+          )
+          [[ "$LOAD_SHOW" =~ ^[0-9]+$ ]]
+          export LOAD_SHOW
+          (cd web && npx playwright test --grep @load --workers=1 --reporter=list)
+          test "$(db <<< "SELECT count(DISTINCT order_id),count(*),count(DISTINCT seat_id),sum(price) FROM tickets WHERE screening_id=$LOAD_SHOW AND status='valid'")" = '25|32|32|11216.00'
+          test "$(db <<< "SELECT count(*),sum(total_amount) FROM orders WHERE screening_id=$LOAD_SHOW")" = '25|11216.00'
       - if: failure()
         run: docker compose --env-file .env.example logs
       - if: always()
