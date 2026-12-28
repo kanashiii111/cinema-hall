@@ -31,6 +31,8 @@ viewer='{"email":"registration@example.org","password":"ci-test-password"}'
 token=$(request -f -c "$jar" --json "$viewer" "$auth/login" | jq -er .access_token)
 bearer="Authorization: Bearer $token"
 test "$(status -H "$bearer" "$admin")" = 403
+test "$(status -H "$bearer" https://localhost/api/v1/admin/movies)" = 403
+test "$(status -H "$bearer" -X POST https://localhost/api/v1/admin/movies)" = 403
 test "$(status -H "$bearer" -X PATCH --json '{"role":"admin"}' "$auth/me")" = 400
 test "$(status -H "$bearer" -X PATCH --json '{"phone":"invalid"}' "$auth/me")" = 422
 request -f -H "$bearer" -X PATCH --json '{"full_name":"Иван","phone":"+79990000000","notify_enabled":true}' "$auth/me" |
@@ -48,6 +50,21 @@ test "$(status --json '{"email":"registration@example.org","password":"new-passw
 printf '%s\n' 'admin-ci-password' | compose exec -T api api create-admin admin-ci@example.org
 token=$(request -f --json '{"email":"admin-ci@example.org","password":"admin-ci-password"}' "$auth/login" | jq -er .access_token)
 request -f -H "Authorization: Bearer $token" "$admin" | jq -e '.role=="admin"'
+
+movies=https://localhost/api/v1/movies
+id=$(request -f "$movies" | jq -er '.[0].id')
+admin_movies=https://localhost/api/v1/admin/movies
+revision=$(request -f -H "Authorization: Bearer $token" "$admin_movies" | jq -er --argjson id "$id" '.[] | select(.id==$id) | .revision')
+upload="https://localhost/api/v1/admin/movies/$id/poster"
+test "$(status -H "$bearer" -X POST "$upload")" = 401
+poster="$RUNNER_TEMP/poster.png"
+echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' | base64 -d > "$poster"
+key=$(request -f -H "Authorization: Bearer $token" -F "poster=@$poster" "$upload" | jq -er .poster_key)
+request -f "$movies/$id" | jq -e --arg key "$key" '.poster_key==$key'
+request -f "https://localhost/media/$key" | cmp - "$poster"
+stale=$(jq -nc --arg revision "$revision" '{revision:$revision,title:"Stale",description:"Old",genres:["Drama"],rating:7,age_limit:6,duration_min:85,is_published:false}')
+test "$(status -H "Authorization: Bearer $token" -X PUT --form-string "movie=$stale" "$admin_movies/$id")" = 409
+request -f "$movies/$id" | jq -e --arg key "$key" '.poster_key==$key and .title!="Stale"'
 
 # Changing the client-supplied header must not bypass Caddy's limit.
 for i in {1..11}; do

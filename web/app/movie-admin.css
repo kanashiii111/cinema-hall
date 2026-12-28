@@ -1,0 +1,108 @@
+.admin-filter input[type="search"] {
+  width: auto;
+  margin: 0;
+}
+.admin-filter select,
+.editor select {
+  padding: 11px 12px;
+  min-height: 46px;
+  font-size: 16px;
+}
+.editor select {
+  margin-top: 5px;
+  display: block;
+  width: 100%;
+}
+.movie-list {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.movie-list:empty {
+  display: none;
+}
+.movie-list article {
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr) auto auto;
+  gap: 20px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.movie-list article + article {
+  border-top: 1px solid var(--line);
+}
+.movie-list .poster span {
+  font-size: 11px;
+  padding: 2px 5px;
+  top: 5px;
+  left: 5px;
+}
+.live {
+  font-weight: 600;
+  font-size: 14px;
+  padding: 5px 10px;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 8px;
+}
+.editor {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.editor-actions,
+.editor [role="alert"] {
+  grid-column: 1/-1;
+}
+.numbers {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  gap: 12px;
+}
+.editor label {
+  min-width: 0;
+}
+.editor textarea {
+  resize: vertical;
+}
+.upload-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg);
+  border-radius: 10px;
+  min-height: 122px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.editor input::file-selector-button {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+  margin-right: 10px;
+}
+@media (max-width: 790px) {
+  .editor {
+    grid-template-columns: 1fr;
+  }
+  .movie-list article {
+    grid-template-columns: 98px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .admin-filter select,
+  .admin-filter input[type="search"] {
+    width: 100%;
+  }
+  .movie-list button {
+    justify-self: end;
+  }
+  .numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .numbers label:first-child {
+    grid-column: 1/-1;
+  }
+}
