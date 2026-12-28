@@ -255,8 +255,8 @@ func (s catalog) orders(w http.ResponseWriter, r *http.Request) {
 	err := s.db.QueryRow(r.Context(), `SELECT coalesce(json_agg(item ORDER BY item.id DESC),'[]') FROM (
  SELECT o.id,o.status,CASE WHEN o.status='confirmed' AND s.status='scheduled' AND s.ends_at>now()
  AND EXISTS(SELECT 1 FROM tickets v WHERE v.order_id=o.id AND v.status='valid') THEN o.qr_token END AS qr_token,
- o.created_at,o.total_amount::text AS total,m.title,s.starts_at,h.name AS hall,c.name AS cinema,c.city,c.address,
- (o.status='confirmed' AND s.starts_at>=now()+interval '30 minutes') AS return_open,
+ o.created_at,o.screening_id,s.movie_id,c.id cinema_id,o.total_amount::text AS total,m.title,s.starts_at,h.name AS hall,c.name AS cinema,c.city,c.address,
+ (o.status='confirmed' AND s.status='scheduled' AND s.starts_at>=now()+interval '30 minutes') AS return_open,
  (SELECT json_agg(json_build_object('id',t.id,'row',p.row_no,'number',p.seat_no,'price',t.price::text,'status',t.status,
  'request',(SELECT json_build_object('status',x.status,'comment',x.decision_comment)
  FROM ticket_cancellations x WHERE x.ticket_id=t.id ORDER BY x.id DESC LIMIT 1))

@@ -50,6 +50,7 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 			private.Get("/auth/me", me)
 			private.Patch("/auth/me", auth.updateProfile)
 			private.Post("/auth/password", auth.changePassword)
+			private.With(requireRole("viewer")).Post("/tickets/{id}/exchanges", films.exchange)
 			private.Get("/orders", films.orders)
 			private.With(requireRole("viewer")).Post("/tickets/{id}/cancellations", films.requestReturn)
 			private.With(requireRole("viewer")).Post("/holds", films.hold)

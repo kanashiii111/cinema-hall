@@ -8,6 +8,7 @@ import type { Show, Seat } from "./schedule";
 import { ticketAPI, type User } from "./auth";
 import { Login } from "./client";
 import "./tickets.css";
+import { Exchange } from "./exchange";
 import { ReturnButton, type RequestState } from "./returns";
 
 type Hold = {
@@ -27,6 +28,9 @@ type Ticket = {
   status: "valid" | "cancelled" | "used" | "exchanged";
 };
 type Order = {
+  screening_id: number;
+  movie_id: number;
+  cinema_id: number;
   created_at: string;
   return_open: boolean;
   id: number;
@@ -179,7 +183,7 @@ export function SeatPicker({
       });
     }
   }
-  if (order && user) return <Tickets userId={user.id} only={order} />;
+  if (order && user) return <Tickets user={user} only={order} />;
   if (!seats.length) return <p>Для этого зала ещё нет схемы.</p>;
   return (
     <>
@@ -337,8 +341,12 @@ export function SeatPicker({
   );
 }
 
-export function Tickets({ userId, only }: { userId: number; only?: number }) {
-  const [filter, select] = useState("all");
+export function Tickets({ user, only }: { user: User; only?: number }) {
+  const userId = user.id;
+  const [filter, select] = useState(user.hide_history ? "active" : "all");
+  const [visible, reveal] = useState<number>();
+  const [exchange, open] = useState<{ source: Order; ticket: Ticket }>();
+  const [message, notice] = useState("");
   const { data, error, isPending, refetch } = useQuery({
     queryKey: ["tickets", userId],
     queryFn: () => ticketAPI<Order[]>("orders"),
@@ -377,6 +385,16 @@ export function Tickets({ userId, only }: { userId: number; only?: number }) {
             ) && <p>В этом разделе пока нет заказов.</p>}
         </>
       )}
+      {exchange && (
+        <Exchange
+          {...exchange}
+          done={(m) => {
+            open(undefined);
+            notice(m);
+          }}
+        />
+      )}
+      {message && <p role="status">{message}</p>}
       {isPending && <p>Загрузка билетов…</p>}
       {error && (
         <p role="alert">
@@ -423,6 +441,19 @@ export function Tickets({ userId, only }: { userId: number; only?: number }) {
                         : labels[t.status]}
                     </small>
                     <b>{money(t.price)}</b>
+                    {!only &&
+                      o.return_open &&
+                      t.status === "valid" &&
+                      t.request?.status !== "pending" && (
+                        <button
+                          onClick={() => {
+                            notice("");
+                            open({ source: o, ticket: t });
+                          }}
+                        >
+                          Обменять
+                        </button>
+                      )}
                     <ReturnButton
                       id={t.id}
                       request={t.request}
@@ -432,7 +463,9 @@ export function Tickets({ userId, only }: { userId: number; only?: number }) {
                 ))}
               </div>
               <strong>
-                {o.tickets.some((t) => t.status === "cancelled")
+                {o.tickets.some(
+                  (t) => t.status === "cancelled" || t.status === "exchanged",
+                )
                   ? "Сумма при заказе"
                   : "Итого"}{" "}
                 {money(o.total)}
@@ -440,13 +473,22 @@ export function Tickets({ userId, only }: { userId: number; only?: number }) {
             </div>
             {o.qr_token && o.tickets.some((t) => t.status === "valid") && (
               <div className="pass">
-                <QRCodeSVG
-                  value={o.qr_token}
-                  size={192}
-                  marginSize={4}
-                  level="M"
-                  title={"QR заказа " + o.id}
-                />
+                {user.hide_qr && (
+                  <button
+                    onClick={() => reveal(visible === o.id ? undefined : o.id)}
+                  >
+                    {visible === o.id ? "Скрыть QR" : "Показать QR"}
+                  </button>
+                )}
+                {(!user.hide_qr || visible === o.id) && (
+                  <QRCodeSVG
+                    value={o.qr_token}
+                    size={192}
+                    marginSize={4}
+                    level="M"
+                    title={"QR заказа " + o.id}
+                  />
+                )}
                 <p>
                   Один код на все действующие билеты. Покажите его на входе.
                 </p>

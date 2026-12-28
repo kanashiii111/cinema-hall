@@ -65,7 +65,8 @@ function Portal() {
         </section>
       );
     else if (!user) content = <Login admin={admin} done={done} />;
-    else if (path === "/tickets") content = <Tickets userId={user.id} />;
+    else if (path === "/tickets")
+      content = <Tickets key={user.id} user={user} />;
     else if (admin && user.role !== "admin")
       content = (
         <p role="alert">

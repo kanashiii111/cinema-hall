@@ -207,13 +207,18 @@ export function Profile({
             defaultValue={user.phone}
           />
         </label>
+        <h2>Приватность</h2>
+        <label className="check">
+          <input type="checkbox" name="hide_qr" defaultChecked={user.hide_qr} />{" "}
+          Скрывать QR до нажатия
+        </label>
         <label className="check">
           <input
             type="checkbox"
-            name="notify_enabled"
-            defaultChecked={user.notify_enabled}
+            name="hide_history"
+            defaultChecked={user.hide_history}
           />{" "}
-          Разрешить уведомления
+          Открывать «Мои билеты» только с действующими заказами
         </label>
       </Form>
       <Form

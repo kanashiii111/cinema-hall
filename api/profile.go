@@ -20,12 +20,14 @@ import (
 
 type identity struct{}
 type profile struct {
-	ID     int64  `json:"id"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
-	Name   string `json:"full_name"`
-	Phone  string `json:"phone"`
-	Notify bool   `json:"notify_enabled"`
+	ID          int64  `json:"id"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
+	Name        string `json:"full_name"`
+	Phone       string `json:"phone"`
+	HideQR      bool   `json:"hide_qr"`
+	HideHistory bool   `json:"hide_history"`
+	Notify      bool   `json:"notify_enabled"`
 }
 
 func current(r *http.Request) profile           { return r.Context().Value(identity{}).(profile) }
@@ -69,14 +71,16 @@ var phonePattern = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
 
 func (s sessions) updateProfile(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name   *string `json:"full_name"`
-		Phone  *string `json:"phone"`
-		Notify *bool   `json:"notify_enabled"`
+		Name        *string `json:"full_name"`
+		Phone       *string `json:"phone"`
+		HideQR      *bool   `json:"hide_qr"`
+		HideHistory *bool   `json:"hide_history"`
+		Notify      *bool   `json:"notify_enabled"`
 	}
 	if !readBody(w, r, &in) {
 		return
 	}
-	if in.Name == nil && in.Phone == nil && in.Notify == nil {
+	if in.Name == nil && in.Phone == nil && in.Notify == nil && in.HideQR == nil && in.HideHistory == nil {
 		fail(w, 422)
 		return
 	}
@@ -95,8 +99,8 @@ func (s sessions) updateProfile(w http.ResponseWriter, r *http.Request) {
 	err := s.db.QueryRow(r.Context(), `UPDATE users SET
  full_name=nullif(coalesce($2::text,full_name),''),
  phone=nullif(coalesce($3::text,phone),''),
- notify_enabled=coalesce($4,notify_enabled)
- WHERE id=$1 RETURNING coalesce(full_name,''),coalesce(phone,''),notify_enabled`, p.ID, in.Name, in.Phone, in.Notify).Scan(&p.Name, &p.Phone, &p.Notify)
+ notify_enabled=coalesce($4,notify_enabled), hide_qr=coalesce($5,hide_qr), hide_history=coalesce($6,hide_history)
+ WHERE id=$1 RETURNING coalesce(full_name,''),coalesce(phone,''),notify_enabled,hide_qr,hide_history`, p.ID, in.Name, in.Phone, in.Notify, in.HideQR, in.HideHistory).Scan(&p.Name, &p.Phone, &p.Notify, &p.HideQR, &p.HideHistory)
 	respond(w, err, p)
 }
 

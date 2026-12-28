@@ -216,9 +216,9 @@ func (s sessions) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		p := profile{ID: id}
-		err = s.db.QueryRow(r.Context(), `SELECT u.email,u.role,coalesce(u.full_name,''),coalesce(u.phone,''),u.notify_enabled
+		err = s.db.QueryRow(r.Context(), `SELECT u.email,u.role,coalesce(u.full_name,''),coalesce(u.phone,''),u.notify_enabled,u.hide_qr,u.hide_history
  FROM users u JOIN refresh_tokens t ON t.user_id=u.id
- WHERE u.id=$1 AND t.id=$2 AND t.revoked_at IS NULL AND t.expires_at>now()`, id, claims.Session).Scan(&p.Email, &p.Role, &p.Name, &p.Phone, &p.Notify)
+ WHERE u.id=$1 AND t.id=$2 AND t.revoked_at IS NULL AND t.expires_at>now()`, id, claims.Session).Scan(&p.Email, &p.Role, &p.Name, &p.Phone, &p.Notify, &p.HideQR, &p.HideHistory)
 		if err != nil {
 			respond(w, err, nil)
 			return
