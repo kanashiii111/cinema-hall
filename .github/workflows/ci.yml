@@ -91,6 +91,7 @@ jobs:
       - name: Seed catalog for browser tests
         run: |
           docker compose --env-file .env.example exec -T postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < api/tests/catalog.sql
+          printf '%s\n' 'catalog-ci-password' | docker compose --env-file .env.example exec -T api api create-admin editor@example.org
       - uses: actions/setup-node@v6
         with:
           node-version: "22"

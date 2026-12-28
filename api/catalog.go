@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,6 +16,7 @@ import (
 // The network currently uses Kirov local time for the calendar day.
 const movieSQL = `
 SELECT m.id,m.title,m.description,m.trailer_url,m.poster_key,m.rating,m.age_limit,m.duration_min,
+  m.is_published, CASE WHEN $6::boolean THEN m.xmin::text END AS revision,
   ARRAY(SELECT g.name FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id
         WHERE mg.movie_id=m.id ORDER BY g.name) AS genres,
   coalesce(shows.items,'[]'::jsonb) AS screenings
@@ -33,7 +31,7 @@ CROSS JOIN LATERAL (
  AND ($4::bigint=0 OR c.id=$4)
  AND ($5::text='' OR (s.starts_at AT TIME ZONE 'Europe/Kirov')::date=NULLIF($5,'')::date)
 ) shows
-WHERE m.is_published AND ($1::bigint=0 OR m.id=$1)
+WHERE (m.is_published OR $6) AND ($1::bigint=0 OR m.id=$1)
  AND strpos(lower(m.title),lower($2::text))>0
  AND ($3::text='' OR EXISTS (SELECT 1 FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id
       WHERE mg.movie_id=m.id AND g.name=$3))
@@ -51,30 +49,21 @@ func (s catalog) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400)
 		return
 	}
-	const maxPoster = 5 << 20
-	r.Body = http.MaxBytesReader(w, r.Body, maxPoster+65536)
-	file, _, err := r.FormFile("poster")
-	if err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, posterLimit+65536)
+	if r.ParseMultipartForm(2<<20) != nil {
 		fail(w, 400)
 		return
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxPoster+1))
-	if err != nil || len(data) > maxPoster {
-		fail(w, 422)
+	defer r.MultipartForm.RemoveAll()
+	files := r.MultipartForm.File["poster"]
+	if len(files) != 1 {
+		fail(w, 400)
 		return
 	}
-	mime := http.DetectContentType(data)
-	ext := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[mime]
-	if ext == "" {
-		fail(w, 415)
-		return
-	}
-	key := "posters/" + rand.Text() + ext
 	ctx := r.Context()
-	_, err = s.storage.PutObject(ctx, "media", key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{ContentType: mime})
-	if err != nil {
-		fail(w, 503)
+	key, status := s.storeFile(ctx, files[0], false)
+	if status != 0 {
+		fail(w, status)
 		return
 	}
 	result, err := s.db.Exec(ctx, "UPDATE movies SET poster_key=$1 WHERE id=$2", key, id)
@@ -83,7 +72,7 @@ func (s catalog) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.RowsAffected() == 0 {
-		_ = s.storage.RemoveObject(ctx, "media", key, minio.RemoveObjectOptions{})
+		s.discard(key)
 		fail(w, 404)
 		return
 	}
@@ -91,6 +80,14 @@ func (s catalog) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s catalog) movies(w http.ResponseWriter, r *http.Request) {
+	s.list(w, r, false)
+}
+
+func (s catalog) adminList(w http.ResponseWriter, r *http.Request) {
+	s.list(w, r, true)
+}
+
+func (s catalog) list(w http.ResponseWriter, r *http.Request, admin bool) {
 	var id, cinema int64
 	var err error
 	if raw := chi.URLParam(r, "id"); raw != "" {
@@ -119,7 +116,7 @@ func (s catalog) movies(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400)
 		return
 	}
-	rows, err := s.db.Query(r.Context(), "SELECT row_to_json(movie) FROM ("+movieSQL+") movie", id, title, genre, cinema, date)
+	rows, err := s.db.Query(r.Context(), "SELECT row_to_json(movie) FROM ("+movieSQL+") movie", id, title, genre, cinema, date, admin)
 	if err != nil {
 		fail(w, 500)
 		return

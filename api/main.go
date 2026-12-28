@@ -48,8 +48,14 @@ func mountV1(router chi.Router, register http.HandlerFunc, auth sessions, films 
 			private.Get("/auth/me", me)
 			private.Patch("/auth/me", auth.updateProfile)
 			private.Post("/auth/password", auth.changePassword)
-			private.With(requireRole("admin")).Get("/admin/me", me)
-			private.With(requireRole("admin")).Post("/admin/movies/{id}/poster", films.upload)
+			private.Route("/admin", func(admin chi.Router) {
+				admin.Use(requireRole("admin"))
+				admin.Get("/me", me)
+				admin.Get("/movies", films.adminList)
+				admin.Post("/movies", films.save)
+				admin.Put("/movies/{id}", films.save)
+				admin.Post("/movies/{id}/poster", films.upload)
+			})
 		})
 	})
 }

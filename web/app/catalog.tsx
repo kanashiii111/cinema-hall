@@ -15,7 +15,7 @@ type Screening = {
   hall: string;
   base_price: string;
 };
-type Movie = {
+export type Movie = {
   id: number;
   title: string;
   genres: string[];
@@ -53,7 +53,7 @@ async function load(id?: string): Promise<Movie[]> {
   return id ? [data] : data;
 }
 
-function Poster({ movie: m }: { movie: Movie }) {
+export function Poster({ movie: m }: { movie: Movie }) {
   const [broken, setBroken] = useState(false);
   return (
     <div className={"poster tone" + (m.id % 3)}>
@@ -135,7 +135,8 @@ export default function Catalog({ id }: { id?: string }) {
   } = useQuery({
     queryKey: ["movies", id],
     queryFn: () => load(id),
-    refetchInterval: 60000,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
   const [q, search] = useState("");
   const [genre, setGenre] = useState("");

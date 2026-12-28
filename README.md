@@ -51,6 +51,24 @@ make test-schema  # миграции и конкурентные записи в
 docker compose exec -T postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < api/tests/catalog.sql
 ```
 
+### Редактор фильмов
+
+Войдите на `/admin` как администратор. Черновик виден в редакторе. После публикации API сразу возвращает карточку, открытая афиша обновляется каждые 15 секунд. Снятие с афиши сохраняет фильм и сеансы в БД.
+
+| Метод | Маршрут | Результат |
+| --- | --- | --- |
+| GET | `/api/v1/admin/movies` | Все фильмы с `revision` |
+| POST | `/api/v1/admin/movies` | Создание |
+| PUT | `/api/v1/admin/movies/{id}` | Замена данных, при устаревшей `revision` ответ `409` |
+
+Запись — `multipart/form-data`. Поле `movie` содержит JSON, файлы `poster` и `trailer` необязательны.
+
+```json
+{"title":"Маяк","description":"История смотрителя","genres":["Драма"],"duration_min":102,"rating":8.3,"age_limit":12,"is_published":false}
+```
+
+Для PUT добавьте `revision` из GET. Для снятия с афиши передайте `is_published: false`. Трейлер — MP4/WebM до 100 МиБ либо `trailer_url` с HTTPS. При редактировании пропущенные файлы сохраняются. Для удаления из карточки передайте `remove_poster: true` или `trailer_url: ""`. Бакет медиа публичный, в том числе для файлов черновиков.
+
 ### Регистрация
 
 Базовый путь — `/api/v1`. Служебные маршруты `/api/health`, `/api/ready` и внутренний `/metrics` без версии.

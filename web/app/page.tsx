@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Login, Provider, Profile } from "./client";
 import { session, logout, type User } from "./auth";
 import Catalog from "./catalog";
+import MovieAdmin from "./movie-admin";
 
 export default function Page() {
   return (
@@ -59,10 +60,10 @@ function Portal() {
           Доступ только для администратора. Выйдите, чтобы сменить аккаунт.
         </p>
       );
+    else if (admin) content = <MovieAdmin key={user.id} userId={user.id} />;
     else
       content = (
         <>
-          {admin && <h1>Администратор</h1>}
           <Profile
             key={user.id}
             user={user}

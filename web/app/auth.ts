@@ -19,15 +19,19 @@ async function request(
   token?: string,
 ) {
   const headers = new Headers();
-  if (body) headers.set("Content-Type", "application/json");
+  if (body && !(body instanceof FormData))
+    headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", "Bearer " + token);
   try {
-    return await fetch(base + path, {
-      method,
-      headers,
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
+    return await fetch(
+      path.startsWith("admin/") ? "/api/v1/" + path : base + path,
+      {
+        method,
+        headers,
+        body: body instanceof FormData ? body : JSON.stringify(body),
+        cache: "no-store",
+      },
+    );
   } catch {
     throw new Error("Не удалось подключиться к серверу. Проверьте соединение.");
   }
@@ -70,7 +74,7 @@ async function rotate() {
 function renew() {
   refreshing ??= (
     navigator.locks
-    ? Promise.resolve(navigator.locks.request("cinema-refresh", rotate))
+      ? Promise.resolve(navigator.locks.request("cinema-refresh", rotate))
       : rotate()
   ).finally(() => {
     refreshing = undefined;
@@ -87,8 +91,28 @@ async function authorized(path: string, method: string, body?: unknown) {
     r = await request(path, method, body, access);
   }
   if (r.status === 401) return null;
+  if (path.startsWith("admin/") && !r.ok) {
+    const messages: Record<number, string> = {
+      403: "Доступ только для администратора.",
+      409: "Карточку уже изменили. Вернитесь к списку и откройте её заново.",
+      413: "Превышен размер файла.",
+      415: "Неподдерживаемый формат постера или трейлера.",
+      422: "Проверьте название, описание, жанры и ссылку на трейлер.",
+    };
+    if (messages[r.status]) throw new Error(messages[r.status]);
+  }
   check(r);
   return r;
+}
+
+export async function adminMovies<T>(id?: number, data?: FormData): Promise<T> {
+  const response = await authorized(
+    "admin/movies" + (id ? "/" + id : ""),
+    data ? (id ? "PUT" : "POST") : "GET",
+    data,
+  );
+  if (!response) throw new Error("Сессия истекла. Войдите снова.");
+  return response.json();
 }
 
 export async function session(): Promise<User | null> {
