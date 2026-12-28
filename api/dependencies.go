@@ -12,19 +12,18 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func connect(ctx context.Context) (func(), func(context.Context) error, error) {
+func connect(ctx context.Context, cache *redis.Client) (*pgxpool.Pool, func(), func(context.Context) error, error) {
 	db, err := pgxpool.New(ctx, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	storage, err := minio.New(os.Getenv("MINIO_ENDPOINT"), &minio.Options{
 		Creds: credentials.NewStaticV4(os.Getenv("MINIO_ACCESS_KEY"), os.Getenv("MINIO_SECRET_KEY"), ""),
 	})
 	if err != nil {
 		db.Close()
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	cache := redis.NewClient(&redis.Options{Addr: os.Getenv("REDIS_ADDRESS")})
 	closeAll := func() { db.Close(); _ = cache.Close() }
 	check := func(parent context.Context) error {
 		ctx, cancel := context.WithTimeout(parent, 3*time.Second)
@@ -44,5 +43,5 @@ func connect(ctx context.Context) (func(), func(context.Context) error, error) {
 		}
 		return nil
 	}
-	return closeAll, check, nil
+	return db, closeAll, check, nil
 }

@@ -12,10 +12,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
-func routes(check func(context.Context) error) http.Handler {
+func routes(check func(context.Context) error) chi.Router {
 	router := chi.NewRouter()
 	router.Handle("/metrics", promhttp.Handler())
 	router.Get("/api/ready", func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +35,22 @@ func routes(check func(context.Context) error) http.Handler {
 	return router
 }
 
+func mountV1(router chi.Router, register http.HandlerFunc, auth sessions) {
+	router.Route("/api/v1", func(v1 chi.Router) {
+		v1.Post("/auth/register", register)
+		v1.Post("/auth/login", auth.login)
+		v1.Post("/auth/refresh", auth.refresh)
+		v1.Post("/auth/logout", auth.logout)
+		v1.Group(func(private chi.Router) {
+			private.Use(auth.authenticate)
+			private.Get("/auth/me", me)
+			private.Patch("/auth/me", auth.updateProfile)
+			private.Post("/auth/password", auth.changePassword)
+			private.With(requireRole("admin")).Get("/admin/me", me)
+		})
+	})
+}
+
 func main() {
 	logger := zap.NewExample()
 	address := os.Getenv("HTTP_ADDRESS")
@@ -41,18 +58,32 @@ func main() {
 		address = ":8080"
 	}
 
-	closeAll, check, err := connect(context.Background())
+	if len(os.Args) > 1 {
+		if err := adminCommand(os.Args[1:]); err != nil {
+			logger.Fatal("admin", zap.Error(err))
+		}
+		return
+	}
+	cache := redis.NewClient(&redis.Options{Addr: os.Getenv("REDIS_ADDRESS")})
+	db, closeAll, check, err := connect(context.Background(), cache)
 	if err != nil {
 		logger.Fatal("configuration error", zap.Error(err))
 	}
 	defer closeAll()
+	router := routes(check)
+	auth := sessions{db, signingKey(), make(chan struct{}, 4)}
+	router.Group(func(api chi.Router) {
+		api.Use(rateLimit(cache))
+		mountV1(api, registerHandler(viewerStore{db}.create), auth)
+	})
 	server := &http.Server{
 		Addr:              address,
-		Handler:           routes(check),
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go auth.cleanup(ctx, logger)
 	failed := make(chan error, 1)
 
 	go func() {

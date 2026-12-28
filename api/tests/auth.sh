@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+compose() { docker compose --env-file .env.example "$@"; }
+register() {
+  curl --silent --show-error --cacert "$RUNNER_TEMP/root.crt" -o /dev/null -w '%{http_code}' \
+    --json '{"email":"Registration@example.org","password":"ci-test-password","consent_pd":true}' \
+    https://localhost/api/v1/auth/register
+}
+test "$(register)" = 201
+test "$(register)" = 409
+auth=https://localhost/api/v1/auth
+jar="$RUNNER_TEMP/auth.cookies"
+request() { curl -sS --cacert "$RUNNER_TEMP/root.crt" "$@"; }
+status() { request -o /dev/null -w '%{http_code}' "$@"; }
+login=$(request -f -c "$jar" --json '{"email":"registration@example.org","password":"ci-test-password"}' "$auth/login")
+token=$(jq -er .access_token <<< "$login")
+request -f -H "Authorization: Bearer $token" "$auth/me" | jq -e '.role == "viewer"'
+cp "$jar" "$jar.old"
+refreshed=$(request -f -b "$jar.old" -c "$jar" -X POST "$auth/refresh")
+test "$(status -b "$jar.old" -X POST "$auth/refresh")" = 401
+test "$(status -H "Authorization: Bearer $token" "$auth/me")" = 401
+token=$(jq -er .access_token <<< "$refreshed")
+test "$(status -H "Authorization: Bearer $token" "$auth/me")" = 200
+test "$(status -b "$jar" -X POST "$auth/logout")" = 204
+test "$(status -b "$jar" -X POST "$auth/refresh")" = 401
+test "$(status -H "Authorization: Bearer $token" "$auth/me")" = 401
+
+admin=https://localhost/api/v1/admin/me
+test "$(status "$admin")" = 401
+viewer='{"email":"registration@example.org","password":"ci-test-password"}'
+token=$(request -f -c "$jar" --json "$viewer" "$auth/login" | jq -er .access_token)
+bearer="Authorization: Bearer $token"
+test "$(status -H "$bearer" "$admin")" = 403
+test "$(status -H "$bearer" -X PATCH --json '{"role":"admin"}' "$auth/me")" = 400
+test "$(status -H "$bearer" -X PATCH --json '{"phone":"invalid"}' "$auth/me")" = 422
+request -f -H "$bearer" -X PATCH --json '{"full_name":"Иван","phone":"+79990000000","notify_enabled":true}' "$auth/me" |
+  jq -e '.full_name=="Иван" and .notify_enabled'
+request -f -H "$bearer" -X PATCH --json '{"notify_enabled":false}' "$auth/me" |
+  jq -e '.full_name=="Иван" and .phone=="+79990000000" and .notify_enabled==false'
+second=$(request -f --json "$viewer" "$auth/login" | jq -er .access_token)
+test "$(status -H "$bearer" --json '{"current_password":"bad","new_password":"new-password"}' "$auth/password")" = 403
+test "$(status -H "$bearer" --json '{"current_password":"ci-test-password","new_password":"new-password"}' "$auth/password")" = 204
+test "$(status -H "Authorization: Bearer $second" "$auth/me")" = 401
+test "$(status -b "$jar" -X POST "$auth/refresh")" = 401
+test "$(status --json "$viewer" "$auth/login")" = 401
+test "$(status --json '{"email":"registration@example.org","password":"new-password"}' "$auth/login")" = 200
+
+printf '%s\n' 'admin-ci-password' | compose exec -T api api create-admin admin-ci@example.org
+token=$(request -f --json '{"email":"admin-ci@example.org","password":"admin-ci-password"}' "$auth/login" | jq -er .access_token)
+request -f -H "Authorization: Bearer $token" "$admin" | jq -e '.role=="admin"'
+
+# Changing the client-supplied header must not bypass Caddy's limit.
+for i in {1..11}; do
+  code=$(status -H "X-Real-IP: 192.0.2.$i" --json '{}' "$auth/login")
+  if [[ "$code" == 429 ]]; then break; fi
+  test "$code" = 401
+done
+test "$code" = 429
