@@ -6,6 +6,50 @@ test.use({
   ignoreHTTPSErrors: true,
 });
 const api = "/api/v1";
+test(
+  "конфликт при выборе нескольких мест и гонка отмены с заказом",
+  { tag: "@tickets" },
+  async ({ request, page }) => {
+    const headers = await viewer(request, "conflict@example.org");
+    const show = (await (await request.get(api + "/screenings")).json())[1].id;
+    const seats = await getSeats(request, show);
+    const hold = async (id: number) => {
+      const response = await request.post(api + "/holds", {
+        headers,
+        data: { screening_id: show, seat_ids: [id] },
+      });
+      expect(response.status()).toBe(200);
+      return {
+        screening_id: show,
+        checkout_id: (await response.json()).checkout_id,
+      };
+    };
+    await page.goto("/seats/" + show);
+    for (const number of [6, 7])
+      await page
+        .getByRole("button", { name: "Ряд 1, место " + number, exact: true })
+        .click();
+    const data = await hold(seats[5].id);
+    await expect(page.getByText("Оставить доступные места")).toBeVisible({
+      timeout: 10000,
+    });
+    const proceed = page.getByText("Войти для оформления");
+    await expect(proceed).toBeDisabled();
+    await page.getByText("Оставить доступные места").click();
+    await expect(proceed).toBeEnabled();
+    await expect(page.getByText(/Итого 420/)).toBeVisible();
+    const [release, order] = await Promise.all([
+      request.delete(api + "/holds", { headers, data }),
+      request.post(api + "/orders", { headers, data }),
+    ]);
+    expect(release.status()).toBe(order.status() === 201 ? 409 : 204);
+    expect([201, 409]).toContain(order.status());
+    const after = await getSeats(request, show);
+    expect(after[5].held).toBe(false);
+    expect(after[5].occupied).toBe(order.status() === 201);
+    expect(after[6].occupied).toBe(false);
+  },
+);
 async function viewer(request: APIRequestContext, email: string) {
   const data = { email, password: "viewer-password" };
   expect(
@@ -64,6 +108,9 @@ test(
     const orders = await Promise.all([order(owner), order(owner)]);
     expect(orders.map((r) => r.status()).sort()).toEqual([200, 201]);
     expect((await orders[0].json()).id).toBe((await orders[1].json()).id);
+    expect(
+      (await request.delete(api + "/holds", { headers: owner, data })).status(),
+    ).toBe(409);
     expect(
       await (await request.get(api + "/orders", { headers: other })).json(),
     ).toHaveLength(0);
@@ -141,13 +188,11 @@ test(
     await admin.locator("input[type=password]").fill("catalog-ci-password");
     await admin.getByRole("button", { name: "Войти", exact: true }).click();
     const scan = () =>
-      admin
-        .locator("input[type=file]")
-        .setInputFiles({
-          name: "ticket.png",
-          mimeType: "image/png",
-          buffer: image,
-        });
+      admin.locator("input[type=file]").setInputFiles({
+        name: "ticket.png",
+        mimeType: "image/png",
+        buffer: image,
+      });
     await scan();
     await expect(admin.getByText("Проход разрешён")).toBeVisible();
     await scan();

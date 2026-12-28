@@ -200,6 +200,10 @@ func (s catalog) save(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			_, err = tx.Exec(ctx, "DELETE FROM movie_genres WHERE movie_id=$1", id)
 		}
+		if err == nil && !m.Published {
+			_, err = tx.Exec(ctx, `DELETE FROM seat_holds b USING screenings s
+ WHERE b.screening_id=s.id AND s.movie_id=$1`, id)
+		}
 	}
 	if err != nil {
 		fail(w, 500)

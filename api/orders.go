@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,10 @@ type selection struct {
 type checkout struct {
 	Show int64  `json:"screening_id"`
 	Key  string `json:"checkout_id"`
+}
+
+func (p checkout) valid() bool {
+	return p.Show > 0 && p.Key != "" && len(p.Key) <= 64 && !strings.ContainsRune(p.Key, 0)
 }
 
 func validSelection(p selection) bool {
@@ -54,14 +59,18 @@ func orderFailure(w http.ResponseWriter, err error) {
 // Booking and schedule changes always lock the screening first.
 func lockScreen(ctx context.Context, tx pgx.Tx, id int64) error {
 	var one int
-	return tx.QueryRow(ctx, "SELECT 1 FROM screenings WHERE id=$1 FOR UPDATE", id).Scan(&one)
+	// Share-lock the film so hiding it cannot miss an in-flight reservation.
+	return tx.QueryRow(ctx, `SELECT 1 FROM screenings s JOIN movies m ON m.id=s.movie_id
+ WHERE s.id=$1 FOR UPDATE OF s FOR SHARE OF m`, id).Scan(&one)
 }
 
 const holdSQL = `SELECT json_build_object('checkout_id',b.checkout_id,'expires_at',b.expires_at,
+ 'server_time',statement_timestamp(),'base_price',s.base_price::text,
  'seat_ids',array_agg(b.seat_id ORDER BY b.seat_id),'total',sum(s.base_price)::text)
- FROM seat_holds b JOIN screenings s ON s.id=b.screening_id
+ FROM seat_holds b JOIN screenings s ON s.id=b.screening_id JOIN movies m ON m.id=s.movie_id
  WHERE b.user_id=$1 AND b.screening_id=$2 AND b.expires_at>statement_timestamp()
- GROUP BY b.checkout_id,b.expires_at`
+ AND s.status='scheduled' AND m.is_published AND b.screening_revision=s.xmin::text
+ GROUP BY b.checkout_id,b.expires_at,s.base_price`
 
 func (s catalog) myHold(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
@@ -140,9 +149,31 @@ func (s catalog) release(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &p) {
 		return
 	}
-	_, err := s.db.Exec(r.Context(), "DELETE FROM seat_holds WHERE screening_id=$1 AND user_id=$2 AND checkout_id=$3", p.Show, current(r).ID, p.Key)
+	if !p.valid() {
+		fail(w, 422)
+		return
+	}
+	ctx := r.Context()
+	var issued bool
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockScreen(ctx, tx, p.Show); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		res, err := tx.Exec(ctx, "DELETE FROM seat_holds WHERE screening_id=$1 AND user_id=$2 AND checkout_id=$3", p.Show, current(r).ID, p.Key)
+		if err == nil && res.RowsAffected() == 0 {
+			return tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM orders WHERE screening_id=$1 AND user_id=$2 AND checkout_id=$3)", p.Show, current(r).ID, p.Key).Scan(&issued)
+		}
+		return err
+	})
 	if err != nil {
 		fail(w, 500)
+		return
+	}
+	if issued {
+		orderError(w, 409, "Заказ уже оформлен. Откройте «Мои билеты».")
 		return
 	}
 	w.WriteHeader(204)
@@ -153,7 +184,7 @@ func (s catalog) confirm(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &p) {
 		return
 	}
-	if p.Show < 1 || p.Key == "" {
+	if !p.valid() {
 		fail(w, 422)
 		return
 	}
@@ -183,10 +214,10 @@ func (s catalog) confirm(w http.ResponseWriter, r *http.Request) {
 	var seats []int64
 	err = tx.QueryRow(ctx, `WITH held AS (
  DELETE FROM seat_holds WHERE screening_id=$1 AND user_id=$2 AND checkout_id=$3
- AND expires_at>statement_timestamp() RETURNING seat_id,screening_revision)
- SELECT array_agg(b.seat_id) FROM held b JOIN screenings s ON s.id=$1 AND s.xmin::text=b.screening_revision
+ RETURNING seat_id,screening_revision,expires_at)
+ SELECT array_agg(b.seat_id) FROM held b JOIN screenings s ON s.id=$1
  JOIN movies m ON m.id=s.movie_id WHERE m.is_published AND s.status='scheduled' AND s.starts_at>statement_timestamp()
- GROUP BY s.id`, p.Show, user, p.Key).Scan(&seats)
+ GROUP BY s.id HAVING bool_and(b.expires_at>statement_timestamp() AND b.screening_revision=s.xmin::text)`, p.Show, user, p.Key).Scan(&seats)
 	if errors.Is(err, pgx.ErrNoRows) {
 		orderError(w, 409, "Бронь истекла или сеанс изменился. Выберите места заново.")
 		return
@@ -222,7 +253,9 @@ func (s catalog) confirm(w http.ResponseWriter, r *http.Request) {
 func (s catalog) orders(w http.ResponseWriter, r *http.Request) {
 	var data json.RawMessage
 	err := s.db.QueryRow(r.Context(), `SELECT coalesce(json_agg(item ORDER BY item.id DESC),'[]') FROM (
- SELECT o.id,o.status,o.qr_token,o.total_amount::text AS total,m.title,s.starts_at,h.name AS hall,c.name AS cinema,c.city,c.address,
+ SELECT o.id,o.status,CASE WHEN o.status='confirmed' AND s.status='scheduled' AND s.ends_at>now()
+ AND EXISTS(SELECT 1 FROM tickets v WHERE v.order_id=o.id AND v.status='valid') THEN o.qr_token END AS qr_token,
+ o.total_amount::text AS total,m.title,s.starts_at,h.name AS hall,c.name AS cinema,c.city,c.address,
  (SELECT json_agg(json_build_object('id',t.id,'row',p.row_no,'number',p.seat_no,'price',t.price::text,'status',t.status)
  ORDER BY p.row_no,p.seat_no) FROM tickets t JOIN seats p ON p.id=t.seat_id WHERE t.order_id=o.id) AS tickets
  FROM orders o JOIN screenings s ON s.id=o.screening_id JOIN movies m ON m.id=s.movie_id
@@ -238,7 +271,7 @@ func (s catalog) checkIn(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &p) {
 		return
 	}
-	if p.Token == "" || len(p.Token) > 64 {
+	if p.Token == "" || len(p.Token) > 64 || strings.ContainsRune(p.Token, 0) {
 		fail(w, 422)
 		return
 	}

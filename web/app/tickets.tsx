@@ -13,6 +13,8 @@ type Hold = {
   checkout_id: string;
   seat_ids: number[];
   expires_at: string;
+  server_time: string;
+  base_price: string;
   total: string;
 };
 type Ticket = {
@@ -24,7 +26,7 @@ type Ticket = {
 };
 type Order = {
   id: number;
-  qr_token: string;
+  qr_token: string | null;
   title: string;
   cinema: string;
   hall: string;
@@ -53,17 +55,21 @@ const place = (s: { row: number; number: number }) =>
 
 function Countdown({
   expires,
+  serverTime,
   refresh,
 }: {
   expires: string;
+  serverTime: string;
   refresh: () => void;
 }) {
   const [seconds, time] = useState<number>();
   useEffect(() => {
+    const deadline =
+      performance.now() + Date.parse(expires) - Date.parse(serverTime);
     const tick = () => {
       const left = Math.max(
         0,
-        Math.ceil((Date.parse(expires) - Date.now()) / 1000),
+        Math.ceil((deadline - performance.now()) / 1000),
       );
       time(left);
       if (!left) {
@@ -74,7 +80,7 @@ function Countdown({
     const timer = setInterval(tick, 1000);
     tick();
     return () => clearInterval(timer);
-  }, [expires, refresh]);
+  }, [expires, serverTime, refresh]);
   return (
     <strong>
       Бронь ·{" "}
@@ -129,6 +135,7 @@ export function SeatPicker({
   const ids = selected.map((s) => s.id);
   const conflict = !hold && ids.length !== chosen.length;
   async function action(name: "reserve" | "release" | "order") {
+    if (busy || (name === "reserve" && conflict)) return;
     wait(true);
     fail("");
     const request = { screening_id: show.id, checkout_id: hold?.checkout_id };
@@ -155,7 +162,11 @@ export function SeatPicker({
       }
       choose([]);
     } catch (e) {
-      fail((e as Error).message);
+      fail(
+        name === "order" && !(e as { status?: number }).status
+          ? "Не удалось получить подтверждение. Проверьте «Мои билеты» перед новым заказом."
+          : (e as Error).message,
+      );
       void refetch();
     } finally {
       wait(false);
@@ -240,7 +251,11 @@ export function SeatPicker({
       ) : (
         <section className="card stack checkout">
           {hold ? (
-            <Countdown expires={hold.expires_at} refresh={refetch} />
+            <Countdown
+              expires={hold.expires_at}
+              serverTime={hold.server_time}
+              refresh={refetch}
+            />
           ) : (
             <p>
               Выберите места. На этапе оформления они закрепятся за вами на 5
@@ -248,7 +263,12 @@ export function SeatPicker({
             </p>
           )}
           {conflict && (
-            <p role="alert">Часть мест стала недоступна. Проверьте выбор.</p>
+            <div role="alert">
+              Часть мест стала недоступна. Проверьте выбор.
+              <button onClick={() => choose(ids)}>
+                {ids.length ? "Оставить доступные места" : "Сбросить выбор"}
+              </button>
+            </div>
           )}
           {selected.length > 0 && (
             <>
@@ -258,7 +278,7 @@ export function SeatPicker({
                     <span className="grow">
                       {place(s)} {s.type === "vip" ? "· VIP" : ""}
                     </span>
-                    {money(show.base_price)}
+                    {money(hold?.base_price ?? show.base_price)}
                   </div>
                 ))}
               </div>
@@ -291,7 +311,9 @@ export function SeatPicker({
           ) : (
             <button
               className="primary"
-              disabled={!ids.length || busy || isLoading || !!holdError}
+              disabled={
+                conflict || !ids.length || busy || isLoading || !!holdError
+              }
               onClick={() => (user ? action("reserve") : enter(true))}
             >
               {user ? "Перейти к оформлению" : "Войти для оформления"}
@@ -356,14 +378,18 @@ export function Tickets({ userId, only }: { userId: number; only?: number }) {
                 {o.tickets.map((t) => (
                   <div key={t.id} className="row ticket-item">
                     <span className="grow">{place(t)}</span>
-                    <small>{labels[t.status]}</small>
+                    <small>
+                      {t.status === "valid" && !o.qr_token
+                        ? "Недействителен"
+                        : labels[t.status]}
+                    </small>
                     <b>{money(t.price)}</b>
                   </div>
                 ))}
               </div>
               <strong>Итого {money(o.total)}</strong>
             </div>
-            {o.tickets.some((t) => t.status === "valid") && (
+            {o.qr_token && o.tickets.some((t) => t.status === "valid") && (
               <div className="pass">
                 <QRCodeSVG
                   value={o.qr_token}
