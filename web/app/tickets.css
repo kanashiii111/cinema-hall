@@ -1,0 +1,122 @@
+.legend {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend span:before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  background: var(--soft);
+}
+.legend .picked:before,
+.seat-line button.picked {
+  background: var(--accent);
+  color: var(--paper);
+  opacity: 1;
+}
+.legend .held:before,
+.seat-line button.held {
+  background: #c6c3ee;
+  color: #33265d;
+  opacity: 1;
+}
+.legend .vip:before {
+  background: #fbdfac;
+}
+.legend .occupied:before {
+  background: var(--line);
+}
+.seat-line button {
+  min-height: 34px;
+}
+.checkout,
+.scanner {
+  width: min(100%, 610px);
+  margin: auto;
+}
+.checkout .row {
+  padding: 6px 0;
+}
+.checkout button.primary {
+  min-height: 44px;
+}
+.ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  align-items: center;
+  gap: 26px;
+  max-width: 820px;
+  width: 100%;
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+.ticket-item {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.pass {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+  font-size: 14px;
+}
+.pass svg {
+  border-radius: 10px;
+}
+.scanner video {
+  width: 100%;
+  max-height: 45vh;
+  background: black;
+}
+@media (max-width: 650px) {
+  .ticket {
+    grid-template-columns: 1fr;
+  }
+  .pass {
+    border-top: 1px dashed var(--line);
+    padding-top: 18px;
+  }
+  .seat-plan .seat-line {
+    grid-auto-columns: 32px;
+  }
+  .seat-plan {
+    padding-bottom: 12px;
+  }
+}
+.return-note {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.exchange {
+  width: min(760px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: clamp(12px, 3vw, 28px);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  border-radius: 20px;
+}
+.exchange::backdrop {
+  background: rgb(10 16 30 / 62%);
+}
+.exchange select,
+.exchange .stack,
+.exchange label {
+  width: 100%;
+  min-width: 0;
+}
+.exchange .seat-plan {
+  max-height: 40dvh;
+}

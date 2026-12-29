@@ -1,0 +1,260 @@
+name: CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        required: true
+        options: [staging, production]
+  push:
+    branches: [dev, master, "feature/**"]
+  pull_request:
+    branches: [dev, master]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+  IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - name: Run Go tests and report coverage
+        run: |
+          go test -race -coverprofile="$RUNNER_TEMP/api.cover" ./...
+          go tool cover -func="$RUNNER_TEMP/api.cover" | tail -n 1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: go build ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  compose:
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_HUB_MIRROR: mirror.gcr.io/
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker compose --env-file .env.example config --quiet
+      - run: bash infra/deploy/test.sh
+      - run: make test-schema
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - name: Generate Bake configuration
+        run: docker compose --env-file .env.example build --print > "$RUNNER_TEMP/compose-bake.json"
+      - name: Build Compose images with cache
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: ${{ runner.temp }}/compose-bake.json
+          targets: |
+            api
+            web
+            minio
+            backup
+          load: true
+          set: |
+            api.tags=${{ env.IMAGE_PREFIX }}/api:${{ env.IMAGE_TAG }}
+            web.tags=${{ env.IMAGE_PREFIX }}/web:${{ env.IMAGE_TAG }}
+            minio.tags=${{ env.IMAGE_PREFIX }}/minio:${{ env.IMAGE_TAG }}
+            backup.tags=${{ env.IMAGE_PREFIX }}/backup:${{ env.IMAGE_TAG }}
+            api.cache-from=type=gha,scope=compose-api
+            api.cache-to=type=gha,scope=compose-api,mode=max
+            web.cache-from=type=gha,scope=compose-web
+            web.cache-to=type=gha,scope=compose-web,mode=max
+            minio.cache-from=type=gha,scope=compose-minio
+            minio.cache-to=type=gha,scope=compose-minio,mode=max
+            backup.cache-from=type=gha,scope=compose-backup
+            backup.cache-to=type=gha,scope=compose-backup,mode=max
+      - name: Use deployment configuration for integration tests
+        run: echo 'COMPOSE_FILE=compose.yaml:compose.ghcr.yaml' >> "$GITHUB_ENV"
+      - run: docker compose --env-file .env.example up --no-build --detach --wait
+      - name: Verify database migrations
+        run: |
+          docker compose --env-file .env.example logs --no-color migrate
+          schema_ready="$(
+            docker compose --env-file .env.example exec -T postgres sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+          SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 6 AND NOT dirty)
+            AND to_regclass('public.ticket_exchanges') IS NOT NULL;
+          SQL
+          )"
+          test "$schema_ready" = t
+      - name: Seed catalog for browser tests
+        run: |
+          docker compose --env-file .env.example exec -T postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < api/tests/catalog.sql
+          printf '%s\n' 'catalog-ci-password' | docker compose --env-file .env.example exec -T api api create-admin editor@example.org
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Test account and catalog in Chrome
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright test --grep-invert '@planner|@tickets|@load' --reporter=list
+          npx playwright test --grep @planner --reporter=list
+      - name: Verify HTTPS, dependencies and backups
+        run: |
+          compose() { docker compose --env-file .env.example "$@"; }
+          compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/root.crt"
+          redirect=$(curl -fsS -o /dev/null -w '%{redirect_url}' 'http://localhost/api/health?check=1')
+          test "$redirect" = 'https://localhost/api/health?check=1'
+          for path in / /api/health /api/ready; do
+            curl --cacert "$RUNNER_TEMP/root.crt" --fail --retry 10 --retry-all-errors "https://localhost$path"
+          done
+          # Browser sessions and the API suite share a single runner IP.
+          compose exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+          bash api/tests/auth.sh
+          compose exec -T api wget -qO- http://127.0.0.1:8080/metrics | grep 'go_goroutines '
+          compose run --rm --no-deps backup once
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:3300/api/health
+      - name: Verify ticket orders and QR in Chrome
+        run: |
+          # The previous suite intentionally exhausts the login limit in this disposable stack.
+          docker compose --env-file .env.example exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+          cd web
+          npx playwright test --grep @tickets --workers=1 --reporter=list
+      - name: Check reservation expiry, prices and admission
+        run: |
+          docker compose --env-file .env.example exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+          bash api/tests/ticket_edges.sh
+      - name: Measure concurrent orders and page latency
+        run: |
+          compose() { docker compose --env-file .env.example "$@"; }
+          db() { compose exec -T postgres sh -ec 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
+          for LOAD_CLIENTS in 4 8 10; do
+            export LOAD_CLIENTS
+            count=$((3*LOAD_CLIENTS+1))
+            compose exec -T redis sh -ec 'redis-cli --scan --pattern "limit:*" | xargs -r redis-cli DEL'
+            LOAD_SHOW=$(db <<SQL
+          INSERT INTO screenings(movie_id,hall_id,starts_at,ends_at,status,base_price)
+          SELECT m.id,h.id,'2098-03-15 10:00Z'::timestamptz + interval '$LOAD_CLIENTS days','2098-03-15 12:00Z'::timestamptz + interval '$LOAD_CLIENTS days','scheduled',350.50
+          FROM movies m CROSS JOIN halls h JOIN cinemas c ON c.id=h.cinema_id
+          WHERE m.title='Орбита тишины' AND h.name='Зал 1' AND c.name='Маяк' RETURNING id;
+          SQL
+            )
+            [[ "$LOAD_SHOW" =~ ^[0-9]+$ ]]
+            export LOAD_SHOW
+            (cd web && npx playwright test --grep @load --workers=1 --reporter=list)
+            test "$(db <<< "SELECT count(DISTINCT order_id),count(*),count(DISTINCT seat_id),sum(price) FROM tickets WHERE screening_id=$LOAD_SHOW AND status='valid'")" = "$count|32|32|11216.00"
+            test "$(db <<< "SELECT count(*),sum(total_amount) FROM orders WHERE screening_id=$LOAD_SHOW")" = "$count|11216.00"
+          done
+      - name: Restore a fresh backup into an isolated database
+        run: |
+          compose() { docker compose --env-file .env.example "$@"; }
+          compose run --rm --no-deps backup once
+          compose exec -T backup bash -euo pipefail <<'BASH'
+          archive=$(mc ls local/backups/postgres/ | awk '/[.]dump$/ { print $NF }' | sort | tail -n 1)
+          test -n "$archive"
+          createdb cinema_restore
+          mc cat "local/backups/postgres/$archive" | pg_restore -e -d cinema_restore
+          query="SELECT count(*),sum(price) FROM tickets WHERE status='valid'"
+          original=$(psql -XqAt -v ON_ERROR_STOP=1 -c "$query")
+          restored=$(psql -XqAt -v ON_ERROR_STOP=1 -d cinema_restore -c "$query")
+          test "$original" = "$restored"
+          test "$(psql -XqAt -d cinema_restore -c 'SELECT version FROM schema_migrations WHERE NOT dirty')" = 6
+          echo "Restore verified: $restored"
+          BASH
+      - name: Verify custom HTTPS redirect
+        env:
+          HTTP_BIND: "127.0.0.1:8080"
+          HTTPS_BIND: "127.0.0.1:8443"
+          HTTPS_REDIRECT_ORIGIN: https://localhost:8443
+        run: |
+          docker compose --env-file .env.example up --no-deps -d --wait caddy
+          url=$(curl -fsSL --cacert "$RUNNER_TEMP/root.crt" --retry 5 --retry-all-errors -o /dev/null -w '%{url_effective}' 'http://localhost:8080/api/health?check=1')
+          test "$url" = 'https://localhost:8443/api/health?check=1'
+      - name: Save tested images
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
+        run: docker image save -o "$RUNNER_TEMP/images.tar" "$IMAGE_PREFIX"/{api,web,minio,backup}:"$IMAGE_TAG"
+      - uses: actions/upload-artifact@v4
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
+        with:
+          name: tested-images
+          path: ${{ runner.temp }}/images.tar
+          retention-days: 1
+          compression-level: 1
+          overwrite: true
+          if-no-files-found: error
+      - if: failure()
+        run: docker compose --env-file .env.example logs
+      - if: always()
+        run: docker compose --env-file .env.example down
+
+  publish:
+    needs: [api, web, compose]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-images
+      - name: Publish tested images to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker image load -i images.tar
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in api web minio backup; do
+            image="$IMAGE_PREFIX/$service:$IMAGE_TAG"
+            docker push "$image"
+            printf -- '- `%s`\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      packages: read
+    if: github.event_name == 'workflow_dispatch' && ((inputs.target == 'staging' && github.ref == 'refs/heads/dev') || (inputs.target == 'production' && github.ref == 'refs/heads/master'))
+    environment: ${{ inputs.target }}
+    runs-on: ubuntu-latest
+    concurrency: deploy-${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy over SSH
+        env:
+          TARGET: ${{ inputs.target }}
+          GH_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: bash infra/deploy/send.sh
