@@ -29,7 +29,8 @@ CROSS JOIN LATERAL (
  FROM screenings s JOIN halls h ON h.id=s.hall_id JOIN cinemas c ON c.id=h.cinema_id
  WHERE s.movie_id=m.id AND s.status='scheduled' AND s.starts_at>now()
  AND ($4::bigint=0 OR c.id=$4)
- AND ($5::text='' OR (s.starts_at AT TIME ZONE 'Europe/Kirov')::date=NULLIF($5,'')::date)
+ AND ($5::text='' OR (s.starts_at >= (NULLIF($5,'')::date::timestamp AT TIME ZONE 'Europe/Kirov')
+      AND s.starts_at < ((NULLIF($5,'')::date+1)::timestamp AT TIME ZONE 'Europe/Kirov')))
 ) shows
 WHERE (m.is_published OR $6) AND ($1::bigint=0 OR m.id=$1)
  AND strpos(lower(m.title),lower($2::text))>0

@@ -19,6 +19,9 @@ test(
     );
     test.setTimeout(90000);
     const show = Number(process.env.LOAD_SHOW);
+    const clients = Number(process.env.LOAD_CLIENTS ?? 8);
+    expect([4, 8, 10]).toContain(clients);
+    const count = clients * 3 + 1;
     const times = new Map<string, number[]>();
     async function measure<T>(name: string, run: () => Promise<T>) {
       const start = performance.now();
@@ -39,9 +42,9 @@ test(
     expect(seats).toHaveLength(32);
     expect(seats.every((s) => !s.occupied && !s.held)).toBe(true);
     const viewers: { Authorization: string }[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < clients; i++) {
       const data = {
-        email: "peak-" + i + "@example.org",
+        email: "peak-" + show + "-" + i + "@example.org",
         password: "load-viewer-test",
       };
       expect(
@@ -96,8 +99,10 @@ test(
       const [ids] = await Promise.all([
         Promise.all(
           viewers.map(async (_, i) => {
-            const chosen = [seats[wave * 8 + i].id];
-            if (wave === 2 && i < 7) chosen.push(seats[24 + i].id);
+            const chosen = [seats[wave * clients + i].id];
+            if (wave === 2)
+              for (let j = 3 * clients + i; j < 31; j += clients)
+                chosen.push(seats[j].id);
             return order(i, await hold(i, chosen));
           }),
         ),
@@ -111,14 +116,19 @@ test(
       viewers.map((_, i) => hold(i, [seats[31].id])),
     );
     expect(race.map((r) => r.status()).sort()).toEqual([
-      200, 409, 409, 409, 409, 409, 409, 409,
+      200,
+      ...Array(clients - 1).fill(409),
     ]);
     const winner = race.findIndex((r) => r.ok());
     orders.push(await order(winner, race[winner]));
-    expect(new Set(orders).size).toBe(25);
+    expect(new Set(orders).size).toBe(count);
     expect((await read()).every((s) => s.occupied && !s.held)).toBe(true);
     const report = [
-      "### Пиковый заказ · 8 зрителей, 25 заказов, 32 билета",
+      "### Пиковый заказ · зрителей " +
+        clients +
+        ", заказов " +
+        count +
+        ", билетов 32",
       "",
       "| Операция | Запросы | p95, мс | Максимум, мс | Предел, мс |",
       "|---|---:|---:|---:|---:|",
