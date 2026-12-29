@@ -2,9 +2,10 @@
 # GitHub-hosted Ubuntu only. Real SSH on loopback, simulated Docker and HTTPS.
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-sandbox=$(mktemp -d)
+sandbox=$(mktemp -d "$HOME/ssh-test.XXXXXXXX")
 cleanup() {
   if [[ -s $sandbox/pid ]]; then sudo kill "$(cat "$sandbox/pid")"; fi
+  if [[ -f "$sandbox/sshd.log" ]]; then sudo tail -8 "$sandbox/sshd.log"; fi
   rm -rf -- "$sandbox"
 }
 trap cleanup EXIT
@@ -15,6 +16,7 @@ ssh-keygen -q -t ed25519 -N '' -f "$sandbox/host"
 ssh-keygen -q -t ed25519 -N '' -f "$sandbox/user"
 SSH_KEY=$(cat "$sandbox/user")
 SSH_KNOWN_HOSTS="[$SSH_HOST]:$SSH_PORT $(cat "$sandbox/host.pub")"
+chmod 600 "$sandbox/user.pub"
 cp .env.example "$sandbox/staging.env"
 printf '\nJWT_SECRET=unit-test-secret\n' >> "$sandbox/staging.env"
 
@@ -39,7 +41,7 @@ exec bash -c "$SSH_ORIGINAL_COMMAND"
 BASH
 chmod 700 "$sandbox/command"
 sudo mkdir -p /run/sshd
-sudo /usr/sbin/sshd -f /dev/null -h "$sandbox/host" -p "$SSH_PORT" \
+sudo /usr/sbin/sshd -E "$sandbox/sshd.log" -f /dev/null -h "$sandbox/host" -p "$SSH_PORT" \
   -o ListenAddress=127.0.0.1 -o "PidFile=$sandbox/pid" -o "AllowUsers=$SSH_USER" \
   -o UsePAM=yes -o AuthenticationMethods=publickey -o DisableForwarding=yes \
   -o "AuthorizedKeysFile=$sandbox/user.pub" -o "ForceCommand=$sandbox/command"
