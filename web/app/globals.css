@@ -28,7 +28,17 @@ body {
     system-ui,
     sans-serif;
 }
+.site-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "navigation" "content";
+}
+.site-layout > main {
+  grid-area: content;
+  width: 100%;
+}
 header {
+  grid-area: navigation;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }

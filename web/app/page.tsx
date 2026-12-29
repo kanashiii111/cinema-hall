@@ -139,7 +139,7 @@ function Portal() {
       );
   }
   return (
-    <>
+    <div className="site-layout">
       <header>
         <nav>
           <Link className="brand" href="/">
@@ -194,6 +194,6 @@ function Portal() {
         {message && <p role="status">{message}</p>}
         {content}
       </main>
-    </>
+    </div>
   );
 }
