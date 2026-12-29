@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 
 test.use({
@@ -6,6 +7,59 @@ test.use({
   ignoreHTTPSErrors: true,
 });
 const api = "/api/v1";
+
+// Change only fixture timestamps, never bypass the production admission checks.
+function fixture(sql: string) {
+  if (process.env.GITHUB_ACTIONS !== "true")
+    throw new Error("Requires disposable CI Compose");
+  return execFileSync(
+    "docker",
+    [
+      "compose",
+      "--env-file",
+      ".env.example",
+      "exec",
+      "-T",
+      "postgres",
+      "sh",
+      "-ec",
+      'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
+    ],
+    { cwd: "..", input: sql, encoding: "utf8" },
+  );
+}
+async function duringAdmission(
+  id: number,
+
+  check: () => Promise<void>,
+) {
+  if (!Number.isSafeInteger(id)) throw new Error("Invalid test screening");
+  const original = fixture(
+    "SELECT extract(epoch FROM starts_at),extract(epoch FROM ends_at) FROM screenings WHERE id=" +
+      id,
+  )
+    .trim()
+    .split("|")
+    .map(Number);
+  if (original.length !== 2 || !original.every(Number.isFinite))
+    throw new Error("Missing CI screening");
+  fixture(
+    "UPDATE screenings SET starts_at=now()+interval '20 minutes', ends_at=now()+interval '2 hours' WHERE id=" +
+      id,
+  );
+  try {
+    await check();
+  } finally {
+    fixture(
+      "UPDATE screenings SET starts_at=to_timestamp(" +
+        original[0] +
+        "),ends_at=to_timestamp(" +
+        original[1] +
+        ") WHERE id=" +
+        id,
+    );
+  }
+}
 test(
   "конфликт при выборе нескольких мест и гонка отмены с заказом",
   { tag: "@tickets" },
@@ -133,8 +187,11 @@ test(
     const headers = {
       Authorization: "Bearer " + (await admin.json()).access_token,
     };
-    const scans = await Promise.all([check(headers), check(headers)]);
-    expect(scans.map((r) => r.status()).sort()).toEqual([200, 409]);
+    expect((await check(headers)).status()).toBe(422);
+    await duringAdmission(show, async () => {
+      const scans = await Promise.all([check(headers), check(headers)]);
+      expect(scans.map((r) => r.status()).sort()).toEqual([200, 409]);
+    });
     const free = i === 0 ? third.id : second.id;
     const tmp = await hold(other, [free]);
     expect(tmp.ok()).toBeTruthy();
@@ -158,7 +215,14 @@ test(
   { tag: "@tickets" },
   async ({ page, request, browser }) => {
     test.setTimeout(60000);
-    const show = (await (await request.get(api + "/screenings")).json())[1].id;
+    const shows = await (await request.get(api + "/screenings")).json();
+    const show = shows.find(
+      (s: { base_price: string }) => s.base_price === "420.00",
+    ).id;
+    const other = shows.find(
+      (s: { base_price: string }) => s.base_price === "350.50",
+    ).id;
+    if (!Number.isSafeInteger(other)) throw new Error("Missing other show");
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/seats/" + show);
     for (const n of [1, 2])
@@ -196,6 +260,29 @@ test(
     ).toHaveAttribute("aria-pressed", "true");
     await page.getByText("Обменять", { exact: true }).first().click();
     const dialog = page.getByRole("dialog");
+    const target = dialog.locator("select");
+    await target.selectOption(String(other));
+    await dialog
+      .getByRole("button", { name: "Ряд 1, место 5", exact: true })
+      .click();
+    fixture("UPDATE screenings SET base_price=510 WHERE id=" + other);
+    await dialog.getByText("Подтвердить обмен").click();
+    await expect(dialog.getByText(/Условия сеанса изменились/)).toBeVisible();
+    await expect(target.locator("option:checked")).toContainText("510.00");
+    await expect(dialog.getByText("Подтвердить обмен")).toBeDisabled();
+    await target.selectOption(String(show));
+    const keys: string[] = [];
+    await page.route("**/tickets/*/exchanges", async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      const result = await route.fetch();
+      if (keys.length <= 2) {
+        expect(result.status()).toBe(keys.length === 1 ? 201 : 200);
+        await route.abort("failed");
+      } else {
+        expect(result.status()).toBe(200);
+        await route.fulfill({ response: result });
+      }
+    });
     await dialog
       .getByRole("button", { name: "Ряд 1, место 3", exact: true })
       .click();
@@ -203,7 +290,16 @@ test(
       0,
     );
     await dialog.getByText("Подтвердить обмен").click();
+    await expect(dialog.getByText(/Ответ не получен/)).toBeVisible();
+    await expect(dialog.getByText(/Место больше недоступно/)).toHaveCount(0);
+    await expect(target).toBeDisabled();
+    await dialog.getByText("Повторить подтверждение").click();
+    await expect(dialog).toHaveCount(0);
     await expect(page.getByText("Обменён", { exact: true })).toBeVisible();
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(keys[0]);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
     await expect(page.locator(".pass svg")).toHaveCount(0);
     await page.getByText("Показать QR").click();
     const image = await page.locator(".pass svg").screenshot();
@@ -219,9 +315,13 @@ test(
         buffer: image,
       });
     await scan();
-    await expect(admin.getByText("Проход разрешён")).toBeVisible();
-    await scan();
-    await expect(admin.getByText("Проход уже отмечен.")).toBeVisible();
+    await expect(admin.getByText(/Проход откроется за 30 минут/)).toBeVisible();
+    await duringAdmission(show, async () => {
+      await scan();
+      await expect(admin.getByText("Проход разрешён")).toBeVisible();
+      await scan();
+      await expect(admin.getByText("Проход уже отмечен.")).toBeVisible();
+    });
     const screening = await (
       await request.get(api + "/screenings/" + show)
     ).json();
@@ -236,6 +336,9 @@ test(
       .last()
       .selectOption(String(show));
     await admin.getByRole("button", { name: "Сеансы", exact: true }).click();
+    await expect(
+      admin.locator(".day-chart .recharts-surface").first(),
+    ).toBeVisible();
     const report = admin.locator(".report-table tbody tr");
     await expect(report).toHaveCount(1);
     await expect(report.locator("td").nth(2)).toHaveText("2");

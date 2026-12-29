@@ -34,6 +34,7 @@ async function request(
       {
         method,
         headers,
+        signal: key ? AbortSignal.timeout(12000) : undefined,
         body: body instanceof FormData ? body : JSON.stringify(body),
         cache: "no-store",
       },
@@ -109,6 +110,7 @@ async function authorized(
     const reason = await r.json().catch(() => null);
     throw Object.assign(new Error(reason?.error ?? "Ошибка заказа."), {
       status: r.status,
+      code: reason?.code,
     });
   }
   if (path.startsWith("admin/") && !r.ok) {

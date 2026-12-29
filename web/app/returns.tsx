@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ticketAPI } from "./auth";
@@ -134,7 +135,7 @@ export function Returns() {
   return (
     <>
       <h1>Заявки на возврат</h1>
-      {isPending && <p>Загрузка…</p>}
+      {isPending && <Skeleton label="Загрузка…" />}
       {message && <p role="status">{message}</p>}
       {(error || problem) && <p role="alert">{error?.message || problem}</p>}
       {!data?.length && data && <p>Открытых заявок нет.</p>}

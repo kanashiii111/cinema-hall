@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ export type Seat = {
   occupied: boolean;
 };
 export type Show = {
+  revision: string;
   id: number;
   movie_id: number;
   hall_id: number;
@@ -109,7 +111,7 @@ export default function Schedule({
     [hall, setHall] = useState(""),
     [date, setDate] = useState(""),
     [time, setTime] = useState("");
-  if (isPending) return <p role="status">Загружаем расписание…</p>;
+  if (isPending) return <Skeleton label="Загружаем расписание…" />;
   if (error)
     return (
       <p role="alert">

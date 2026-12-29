@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
@@ -144,7 +145,7 @@ export default function Catalog({ id }: { id?: string }) {
   const [genre, setGenre] = useState("");
   const [cinema, setCinema] = useState("");
   const [day, setDay] = useState("");
-  if (isPending) return <p role="status">Загружаем афишу…</p>;
+  if (isPending) return <Skeleton label="Загружаем афишу…" />;
   if (error)
     return (
       <p role="alert">

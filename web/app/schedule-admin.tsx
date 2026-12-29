@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { scheduleAPI } from "./auth";
@@ -84,7 +85,7 @@ export default function ScheduleAdmin({ userId }: { userId: number }) {
         {error.message} <button onClick={() => refetch()}>Повторить</button>
       </p>
     );
-  if (!data) return <p>Загрузка расписания…</p>;
+  if (!data) return <Skeleton label="Загрузка расписания…" />;
   const { cinemas, halls, movies, shows } = data;
   if (editing !== null)
     return (

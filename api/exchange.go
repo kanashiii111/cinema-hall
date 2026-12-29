@@ -14,8 +14,9 @@ import (
 )
 
 type exchangeInput struct {
-	Show int64 `json:"target_screening_id"`
-	Seat int64 `json:"target_seat_id"`
+	Revision string `json:"target_revision"`
+	Show     int64  `json:"target_screening_id"`
+	Seat     int64  `json:"target_seat_id"`
 }
 type exchangeResult struct {
 	ID     int64 `json:"id"`
@@ -36,8 +37,8 @@ func (s catalog) exchange(w http.ResponseWriter, r *http.Request) {
 	}
 	old, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	var key pgtype.UUID
-	if err != nil || old < 1 || p.Show < 1 || p.Seat < 1 || key.Scan(r.Header.Get("Idempotency-Key")) != nil || !key.Valid {
-		orderError(w, 422, "Укажите билет, сеанс, место и ключ запроса UUID.")
+	if err != nil || old < 1 || p.Show < 1 || p.Seat < 1 || !validText(p.Revision, 32) || key.Scan(r.Header.Get("Idempotency-Key")) != nil || !key.Valid {
+		orderError(w, 422, "Укажите билет, сеанс, его версию, место и ключ запроса UUID.")
 		return
 	}
 	ctx, user := r.Context(), current(r).ID
@@ -91,7 +92,7 @@ func (s catalog) exchange(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500)
 		return
 	}
-	var confirmed, valid, eligible, target, free bool
+	var confirmed, valid, eligible, target, free, currentRevision bool
 	err = tx.QueryRow(ctx, "SELECT status='confirmed' FROM orders WHERE id=$1 FOR UPDATE", order).Scan(&confirmed)
 	if err == nil {
 		err = tx.QueryRow(ctx, "SELECT status='valid' FROM tickets WHERE id=$1 FOR UPDATE", old).Scan(&valid)
@@ -105,15 +106,19 @@ func (s catalog) exchange(w http.ResponseWriter, r *http.Request) {
  b.status='scheduled' AND b.starts_at>statement_timestamp() AND m.is_published AND a.movie_id=b.movie_id AND h.cinema_id=k.cinema_id
  AND EXISTS(SELECT 1 FROM seats WHERE hall_id=b.hall_id AND id=$4),
  NOT EXISTS(SELECT 1 FROM tickets WHERE screening_id=b.id AND seat_id=$4 AND status IN ('valid','used'))
- AND NOT EXISTS(SELECT 1 FROM seat_holds WHERE screening_id=b.id AND seat_id=$4 AND expires_at>statement_timestamp())
+ AND NOT EXISTS(SELECT 1 FROM seat_holds WHERE screening_id=b.id AND seat_id=$4 AND expires_at>statement_timestamp()),b.xmin::text=$5
  FROM screenings a JOIN halls h ON h.id=a.hall_id
- JOIN screenings b ON b.id=$3 JOIN halls k ON k.id=b.hall_id JOIN movies m ON m.id=b.movie_id WHERE a.id=$2`, old, source, p.Show, p.Seat).Scan(&eligible, &target, &free)
+ JOIN screenings b ON b.id=$3 JOIN halls k ON k.id=b.hall_id JOIN movies m ON m.id=b.movie_id WHERE a.id=$2`, old, source, p.Show, p.Seat, p.Revision).Scan(&eligible, &target, &free, &currentRevision)
 	if err != nil {
 		fail(w, 500)
 		return
 	}
 	if !confirmed || !valid || !eligible {
 		orderError(w, 422, "Проверьте статус билета и заявку на возврат. Обмен доступен за 30 минут до начала или раньше.")
+		return
+	}
+	if !currentRevision {
+		exchangeConflict(w, "screening_changed", "Условия сеанса изменились. Проверьте время и цену и выберите место заново.")
 		return
 	}
 	if !target {

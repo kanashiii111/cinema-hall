@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Moon, Play, Sun } from "lucide-react";
@@ -63,7 +64,7 @@ function Portal() {
   if (path === "/schedule" || showing)
     content = <Schedule id={showing?.[1]} user={user} done={done} />;
   else if (path !== "/" && !movie) {
-    if (isPending) content = <p role="status">Загрузка…</p>;
+    if (isPending) content = <Skeleton label="Загрузка…" />;
     else if (error)
       content = (
         <section role="alert">
