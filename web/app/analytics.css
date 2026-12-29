@@ -54,6 +54,7 @@
 }
 
 .day-chart {
+  overflow: clip;
   width: 100%;
   min-width: 0;
   --visits: #a34d10;

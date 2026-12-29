@@ -34,3 +34,49 @@ test("расписание, фильтры и схема зала", async ({ pag
   await expect(page.locator(".seat-line")).toHaveCount(4);
   await expect(page.locator(".seat-line .vip")).toHaveCount(8);
 });
+
+test("длинные названия в расписании и на схеме зала", async ({ page }) => {
+  const title = "КинематографическаяВечностьНеобычайнойПродолжительности";
+  await page.route("**/api/v1/screenings**", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const labels = {
+      title,
+      cinema: "Кинотеатр на центральной площади города",
+      hall: "Большой зал с панорамным экраном и объёмным звуком",
+      age_limit: 12,
+    };
+    const json = Array.isArray(data)
+      ? [{ ...data[0], ...labels }]
+      : { ...data, ...labels };
+    await route.fulfill({ response, json });
+  });
+  const checkPage = async (width: number) => {
+    await page.setViewportSize({ width, height: 812 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `Горизонтальная прокрутка при ширине ${width}`,
+    ).toBeLessThanOrEqual(width);
+  };
+  await page.goto("/schedule");
+  const link = page.getByRole("link", { name: title });
+  await expect(link).toBeVisible();
+  for (const width of [320, 375, 768, 820, 1024]) {
+    await checkPage(width);
+    const cell = page.locator(".schedule tbody td").nth(1);
+    expect(await cell.evaluate((td) => td.clientWidth)).toBeGreaterThan(120);
+    expect(
+      await page
+        .locator(".schedule td")
+        .evaluateAll((cells) =>
+          cells.every((td) => td.scrollWidth <= td.clientWidth + 1),
+        ),
+    ).toBeTruthy();
+  }
+  await page.getByText("Выбрать места", { exact: true }).click();
+  await expect(page.getByLabel("Схема зала")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Кинематографическая/ }),
+  ).toBeVisible();
+  for (const width of [320, 375, 768, 1024, 1440]) await checkPage(width);
+});
