@@ -7,6 +7,16 @@ test.use({
 });
 
 test("регистрация, профиль, смена пароля и выход", async ({ page }) => {
+  const checkHeader = async () => {
+    const header = page.getByRole("banner");
+    await expect(header).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
+    const [top, content] = await Promise.all([
+      header.boundingBox(),
+      page.getByRole("main").boundingBox(),
+    ]);
+    expect(top!.y + top!.height).toBeLessThanOrEqual(content!.y + 1);
+  };
   await page.goto("/login");
   const register = page.locator("form").filter({ hasText: "Регистрация" });
   await register.getByLabel("Электронная почта").fill("browser@example.org");
@@ -15,11 +25,14 @@ test("регистрация, профиль, смена пароля и вых�
   await register.getByRole("button", { name: "Зарегистрироваться" }).click();
   await expect(page).toHaveURL(/\/account$/);
   await page.getByLabel("Имя", { exact: true }).fill("Анна");
+  await checkHeader();
   await page.getByRole("button", { name: "Сохранить" }).click();
   await expect(page.getByText("Готово", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Имя", { exact: true })).toHaveValue("Анна");
+  await checkHeader();
   await page.setViewportSize({ width: 375, height: 812 });
+  await checkHeader();
   await page
     .getByLabel("Текущий пароль", { exact: true })
     .fill("browser-password");
