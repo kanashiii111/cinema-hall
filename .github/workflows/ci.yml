@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+  IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}
+
 jobs:
   api:
     runs-on: ubuntu-latest
@@ -72,14 +76,27 @@ jobs:
         with:
           source: .
           files: ${{ runner.temp }}/compose-bake.json
+          targets: |
+            api
+            web
+            minio
+            backup
           load: true
           set: |
+            api.tags=${{ env.IMAGE_PREFIX }}/api:${{ env.IMAGE_TAG }}
+            web.tags=${{ env.IMAGE_PREFIX }}/web:${{ env.IMAGE_TAG }}
+            minio.tags=${{ env.IMAGE_PREFIX }}/minio:${{ env.IMAGE_TAG }}
+            backup.tags=${{ env.IMAGE_PREFIX }}/backup:${{ env.IMAGE_TAG }}
             api.cache-from=type=gha,scope=compose-api
             api.cache-to=type=gha,scope=compose-api,mode=max
             web.cache-from=type=gha,scope=compose-web
             web.cache-to=type=gha,scope=compose-web,mode=max
             minio.cache-from=type=gha,scope=compose-minio
             minio.cache-to=type=gha,scope=compose-minio,mode=max
+            backup.cache-from=type=gha,scope=compose-backup
+            backup.cache-to=type=gha,scope=compose-backup,mode=max
+      - name: Use deployment configuration for integration tests
+        run: echo 'COMPOSE_FILE=compose.yaml:compose.ghcr.yaml' >> "$GITHUB_ENV"
       - run: docker compose --env-file .env.example up --no-build --detach --wait
       - name: Verify database migrations
         run: |
@@ -175,13 +192,51 @@ jobs:
           docker compose --env-file .env.example up --no-deps -d --wait caddy
           url=$(curl -fsSL --cacert "$RUNNER_TEMP/root.crt" --retry 5 --retry-all-errors -o /dev/null -w '%{url_effective}' 'http://localhost:8080/api/health?check=1')
           test "$url" = 'https://localhost:8443/api/health?check=1'
+      - name: Save tested images
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
+        run: docker image save -o "$RUNNER_TEMP/images.tar" "$IMAGE_PREFIX"/{api,web,minio,backup}:"$IMAGE_TAG"
+      - uses: actions/upload-artifact@v4
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
+        with:
+          name: tested-images
+          path: ${{ runner.temp }}/images.tar
+          retention-days: 1
+          compression-level: 1
+          overwrite: true
+          if-no-files-found: error
       - if: failure()
         run: docker compose --env-file .env.example logs
       - if: always()
         run: docker compose --env-file .env.example down
 
-  deploy:
+  publish:
     needs: [api, web, compose]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-images
+      - name: Publish tested images to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker image load -i images.tar
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in api web minio backup; do
+            image="$IMAGE_PREFIX/$service:$IMAGE_TAG"
+            docker push "$image"
+            printf -- '- `%s`\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      packages: read
     if: github.event_name == 'workflow_dispatch' && ((inputs.target == 'staging' && github.ref == 'refs/heads/dev') || (inputs.target == 'production' && github.ref == 'refs/heads/master'))
     environment: ${{ inputs.target }}
     runs-on: [self-hosted, linux, "${{ inputs.target }}"]
@@ -191,6 +246,8 @@ jobs:
       - name: Deploy on target host
         env:
           TARGET: ${{ inputs.target }}
+          GH_TOKEN: ${{ github.token }}
+          COMPOSE_FILE: compose.yaml:compose.ghcr.yaml
         run: |
           set -eu
           config="/etc/cinema-hall/$TARGET.env"
@@ -198,4 +255,10 @@ jobs:
           for key in SITE_HOST HTTP_BIND HTTPS_BIND MEDIA_PASSWORD GRAFANA_PASSWORD POSTGRES_PASSWORD MINIO_ROOT_PASSWORD; do
             grep -Eq "^${key}=.+" "$config"
           done
-          docker compose --env-file "$config" -p "cinema-$TARGET" up --build --force-recreate -d --wait
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -f "$DOCKER_CONFIG/config.json"; rmdir "$DOCKER_CONFIG" || true' EXIT
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          stack() { docker compose --env-file "$config" -p "cinema-$TARGET" "$@"; }
+          stack pull api web minio backup
+          stack up --no-build --force-recreate -d --wait
