@@ -38,18 +38,18 @@ unset password
 
 ## Деплой
 
-1. Подготовьте отдельный Linux-хост и self-hosted runner для каждого окружения. Укажите метки linux и staging либо production. Настройте одноимённые GitHub Environments и разрешённые ветки. Runner должен иметь доступ к Docker и конфигурации.
+1. Настройте [SSH и секреты окружения](../README.md#деплой-по-ssh). Для каждого окружения используйте отдельный VPS.
 2. Создайте файл /etc/cinema-hall/staging.env или /etc/cinema-hall/production.env по образцу .env.example. Ограничьте доступ к нему. Замените POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD, MEDIA_PASSWORD и GRAFANA_PASSWORD. Для JWT_SECRET сгенерируйте постоянное значение командой `openssl rand -hex 32`. Примерные пароли для стенда не подходят. Не коммитьте файл.
 3. Направьте DNS на сервер. Укажите SITE_HOST без схемы, HTTP_BIND=0.0.0.0:80 и HTTPS_BIND=0.0.0.0:443. Обеспечьте вход на эти порты. Caddy получает сертификат домена. Grafana слушает loopback, для удалённого доступа используйте SSH-туннель.
-4. Перед обновлением сохраните резервную копию. В GitHub Actions выберите CI → Run workflow. Для staging укажите dev, для production — master. После проверок runner GitHub публикует образы в GHCR. На VPS нужен Linux x86-64 и Docker Compose с поддержкой `!reset`. Runner скачивает образы через временный токен с правом `packages: read` и запускает их без сборки. При пересоздании возможен короткий простой. Push в dev или master публикует образы без деплоя.
+4. Перед обновлением сохраните резервную копию. В GitHub Actions выберите CI → Run workflow. Для staging укажите dev, для production — master. После проверок runner GitHub публикует образы в GHCR. На VPS нужен Linux x86-64 и Docker Compose с поддержкой `!reset`. Сервер скачивает образы через временный токен с правом `packages: read` и запускает их без сборки. При пересоздании возможен короткий простой. Push в dev или master публикует образы без деплоя.
 5. На сервере выполните проверки из каталога развёрнутой версии. Замените staging и адрес на нужные значения.
 
 ```bash
 target=staging
 export COMPOSE_FILE=compose.yaml:compose.ghcr.yaml
 export IMAGE_PREFIX=ghcr.io/kanashiii111/cinema-hall
-# Скопируйте тег из Summary того запуска Actions, который выполнил деплой.
-export IMAGE_TAG='<SHA>-<ID запуска>'
+cd "$HOME/cinema-hall/$target/current" || exit 1
+export IMAGE_TAG="$(basename "$(pwd -P)")"
 stack() { docker compose --env-file "/etc/cinema-hall/$target.env" -p "cinema-$target" "$@"; }
 stack images
 stack ps -a

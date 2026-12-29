@@ -230,24 +230,17 @@ docker compose exec backup bash -euo pipefail -c '
 
 Бакет `media` публичный через `/media/<ключ>`. Дампы не содержат медиафайлов. PostgreSQL и MinIO находятся на одном хосте, поэтому храните внешнюю копию отдельно.
 
-## Деплой
+## Деплой по SSH
 
-GitHub Actions собирает образы на Linux x86-64 и запускает интеграционные тесты с `compose.ghcr.yaml`. После успешных проверок на `dev` и `master` задание `publish` отправляет в GHCR те же образы без пересборки. В PR и ветках `feature/**` публикация отключена.
+Все задания выполняются на GitHub. VPS получает конфигурацию и миграции через SSH, скачивает четыре проверенных образа из GHCR и запускает Compose с `--no-build`. Локальный `make up` по-прежнему собирает проект из исходников.
 
-- Образы лежат в `ghcr.io/kanashiii111/cinema-hall/{api,web,minio,backup}`. Сервисы `storage-init` и `backup` используют один образ.
-- Тег имеет формат `<полный SHA коммита>-<ID запуска Actions>`. Точные адреса есть в Summary запуска.
-- Для публикации и загрузки используется временный `GITHUB_TOKEN`. Пароль GHCR в файле окружения не нужен.
+| Ветка | target и GitHub Environment | Файл на VPS |
+| --- | --- | --- |
+| `dev` | `staging` | `/etc/cinema-hall/staging.env` |
+| `master` | `production` | `/etc/cinema-hall/production.env` |
 
-Для деплоя откройте **GitHub Actions → CI → Run workflow**, выберите ветку и соответствующий `target`. После тестов и публикации runner на VPS скачает образы и выполнит `up --no-build`. Обычный push не обновляет VPS. Локальный `make up` по-прежнему собирает проект из исходников.
-
-| Ветка | target / GitHub Environment | Метки runner | Конфигурация на сервере |
-| --- | --- | --- | --- |
-| `dev` | `staging` | `self-hosted, linux, staging` | `/etc/cinema-hall/staging.env` |
-| `master` | `production` | `self-hosted, linux, production` | `/etc/cinema-hall/production.env` |
-
-Для каждого окружения используйте отдельный Linux-сервер x86-64 с Docker, Compose с поддержкой `!reset` и выделенным runner. Ограничьте доступ к runner и разрешённые ветки в Environment. Проверьте доступ к GHCR и Docker Hub. [Проверка после деплоя](docs/deployment.md).
-
-Перед первым запуском скопируйте `.env.example` в файл окружения, замените пароли и дайте runner доступ на чтение. Настройте DNS, откройте TCP 80 и 443 и укажите домен без схемы.
+1. Подготовьте отдельный Linux x86-64 VPS на окружение. Нужны OpenSSH, Docker с Compose, поддерживающим `!reset`, Bash, tar, curl, flock. Пользователю `deploy` нужны доступ к Docker и чтение файла окружения. Доступ к Docker даёт права уровня root.
+2. Привяжите DNS к VPS. Откройте SSH для подключения GitHub Actions, TCP 80 и 443 для Caddy. Создайте файл по образцу `.env.example` с правами `root:deploy 640`. Замените все пароли на разные случайные значения. Для постоянного `JWT_SECRET` используйте `openssl rand -hex 32`. Укажите домен и порты.
 
 ```dotenv
 SITE_HOST=cinema.example.org
@@ -255,4 +248,22 @@ HTTP_BIND=0.0.0.0:80
 HTTPS_BIND=0.0.0.0:443
 ```
 
-Caddy получает сертификат автоматически. Grafana доступна через SSH-туннель. При пересоздании контейнеров возможен короткий простой.
+3. На доверенном компьютере создайте отдельный ключ командой `ssh-keygen -t ed25519 -f cinema_actions` без парольной фразы. Добавьте строку из `cinema_actions.pub` в `~deploy/.ssh/authorized_keys` с префиксом `restrict `. Храните закрытый ключ вне репозитория.
+4. В **Settings → Environments** создайте окружение из таблицы. В Deployment branches and tags разрешите только соответствующую ветку. Добавьте Environment secrets.
+
+| Секрет | Значение |
+| --- | --- |
+| `SSH_HOST` | IPv4 или DNS-имя без схемы и порта |
+| `SSH_USER` | `deploy` |
+| `SSH_KEY` | Содержимое закрытого ключа целиком |
+| `SSH_KNOWN_HOSTS` | Строка вида `cinema.example.org ssh-ed25519 AAAA…`. Имя должно совпадать с SSH_HOST. Получите тип и ключ через доверенную консоль VPS командой `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` |
+
+Для нестандартного порта добавьте переменную окружения GitHub `SSH_PORT` и используйте `[имя]:порт` в known_hosts. По умолчанию порт 22. Постоянный токен GHCR не нужен.
+
+5. Сохраните резервную копию. В **Actions → CI → Run workflow** выберите ветку и соответствующий target. Выкладка пройдёт после тестов и публикации. Обычный push в dev или master публикует образы без деплоя. PR и feature-ветки только проверяются.
+
+Образы `ghcr.io/kanashiii111/cinema-hall/{api,web,minio,backup}` получают тег `<SHA>-<ID запуска>`. Образ backup также используется для storage-init. Теги видны в Summary запуска.
+
+После ответа 204 от `/api/ready` через HTTPS на VPS обновляются ссылки `~/cinema-hall/<target>/current` и `previous`. Удаляются только старые локальные теги этих четырёх образов из каталогов релизов этого окружения. Сохраняются текущая и предыдущая успешные версии, файлы релизов, тома и образы в GHCR. При сбое очистка не запускается. Автоматического отката контейнеров и миграций нет.
+
+[Проверки после деплоя и восстановление](docs/deployment.md).

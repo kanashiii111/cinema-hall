@@ -62,6 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: docker compose --env-file .env.example config --quiet
+      - run: bash infra/deploy/test.sh
       - run: make test-schema
       - uses: docker/setup-buildx-action@v4
         with:
@@ -239,26 +240,19 @@ jobs:
       packages: read
     if: github.event_name == 'workflow_dispatch' && ((inputs.target == 'staging' && github.ref == 'refs/heads/dev') || (inputs.target == 'production' && github.ref == 'refs/heads/master'))
     environment: ${{ inputs.target }}
-    runs-on: [self-hosted, linux, "${{ inputs.target }}"]
+    runs-on: ubuntu-latest
     concurrency: deploy-${{ inputs.target }}
     steps:
       - uses: actions/checkout@v6
-      - name: Deploy on target host
+        with:
+          persist-credentials: false
+      - name: Deploy over SSH
         env:
           TARGET: ${{ inputs.target }}
           GH_TOKEN: ${{ github.token }}
-          COMPOSE_FILE: compose.yaml:compose.ghcr.yaml
-        run: |
-          set -eu
-          config="/etc/cinema-hall/$TARGET.env"
-          test -s "$config"
-          for key in SITE_HOST HTTP_BIND HTTPS_BIND MEDIA_PASSWORD GRAFANA_PASSWORD POSTGRES_PASSWORD MINIO_ROOT_PASSWORD; do
-            grep -Eq "^${key}=.+" "$config"
-          done
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d)
-          trap 'rm -f "$DOCKER_CONFIG/config.json"; rmdir "$DOCKER_CONFIG" || true' EXIT
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          stack() { docker compose --env-file "$config" -p "cinema-$TARGET" "$@"; }
-          stack pull api web minio backup
-          stack up --no-build --force-recreate -d --wait
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: bash infra/deploy/send.sh
