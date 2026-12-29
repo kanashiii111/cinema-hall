@@ -4,6 +4,11 @@
 	}
 }
 
+# Local Compose publishes container port 443 on host port 8443.
+http://localhost {
+	redir https://localhost:8443{uri} 308
+}
+
 {$SITE_HOST:localhost} {
 	encode zstd gzip
 	handle /api/* {

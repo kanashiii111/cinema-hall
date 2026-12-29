@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.use({
   channel: "chrome",
   ignoreHTTPSErrors: true,
-  baseURL: "https://localhost",
+  baseURL: "https://localhost:8443",
 });
 
 test("регистрация, профиль, смена пароля и выход", async ({ page }) => {
