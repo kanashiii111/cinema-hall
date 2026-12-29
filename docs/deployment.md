@@ -14,19 +14,19 @@ docker compose logs migrate storage-init
 
 Сервис migrate применяет SQL автоматически. API ожидает завершения миграций, инициализации MinIO и готовности Redis. Для migrate и storage-init нормален статус Exited (0). PostgreSQL и Redis доступны внутри сети Compose. Рабочие данные не требуют загрузки тестового каталога.
 
-Для существующего локального .env проверьте HTTP_BIND=127.0.0.1:8080 и HTTPS_BIND=127.0.0.1:8443. После изменения повторите `make up`.
+Для локального запуска проверьте в `.env` значения `HTTP_BIND=127.0.0.1:80` и `HTTPS_BIND=127.0.0.1:443`. Для нестандартных портов настройте `HTTPS_REDIRECT_ORIGIN` по [README](../README.md).
 
 При локальном SITE_HOST=localhost Caddy выдаёт сертификат локального центра. Для проверки получите корневой сертификат именно этого стенда. Чтобы открыть портал в браузере без предупреждения, добавьте его в доверенные сертификаты тестового профиля.
 
 ```bash
 cert=$(mktemp)
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$cert"
-curl --cacert "$cert" -fsS https://localhost:8443/api/health
-curl --cacert "$cert" -fsS -o /dev/null -w '%{http_code}\n' https://localhost:8443/api/ready
+curl --cacert "$cert" -fsS https://localhost/api/health
+curl --cacert "$cert" -fsS -o /dev/null -w '%{http_code}\n' https://localhost/api/ready
 docker compose exec -T postgres sh -ec 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version,dirty FROM schema_migrations"'
 ```
 
-Ожидаются статус ok, HTTP 204 и версия 6 с dirty=false. Откройте [портал](https://localhost:8443/), [интерактивную документацию](https://localhost:8443/docs.html) и [Grafana](http://127.0.0.1:3300/). Первый администратор создаётся после получения согласия на обработку данных. Подставьте его почту.
+Ожидаются статус ok, HTTP 204 и версия 6 с dirty=false. Откройте [портал](https://localhost/), [интерактивную документацию](https://localhost/docs.html) и [Grafana](http://127.0.0.1:3300/). Первый администратор создаётся после получения согласия на обработку данных. Подставьте его почту.
 
 ```bash
 read -rs -p 'Пароль: ' password

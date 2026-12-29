@@ -3,7 +3,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 
 test.use({
   channel: "chrome",
-  baseURL: "https://localhost:8443",
+  baseURL: "https://localhost",
   ignoreHTTPSErrors: true,
 });
 const api = "/api/v1";
@@ -304,7 +304,7 @@ test(
     await page.getByText("Показать QR").click();
     const image = await page.locator(".pass svg").screenshot();
     const admin = await browser.newPage({ ignoreHTTPSErrors: true });
-    await admin.goto("https://localhost:8443/admin/scan");
+    await admin.goto("https://localhost/admin/scan");
     await admin.getByLabel("Электронная почта").fill("editor@example.org");
     await admin.locator("input[type=password]").fill("catalog-ci-password");
     await admin.getByRole("button", { name: "Войти", exact: true }).click();
