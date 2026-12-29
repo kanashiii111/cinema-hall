@@ -2,7 +2,7 @@
 
 [Зрителю](docs/viewer.md) · [Администратору](docs/admin.md) · [Развёртывание](docs/deployment.md) · [База данных](docs/database.md) · [Приёмка и нагрузка](docs/acceptance.md)
 
-[Swagger UI](https://localhost:8443/docs.html) доступен после запуска Compose. [OpenAPI 3.0](web/public/openapi.json) проверяется при сборке web. При изменении маршрутов обновите спецификацию, соответствие методов и путей проверяет Go-тест. Для входа выполните POST /api/v1/auth/login и вставьте значение access_token без префикса в Authorize. Try it out отправляет реальные запросы на текущий сервер.
+[Swagger UI](https://localhost/docs.html) доступен после запуска Compose. [OpenAPI 3.0](web/public/openapi.json) проверяется при сборке web. При изменении маршрутов обновите спецификацию, соответствие методов и путей проверяет Go-тест. Для входа выполните POST /api/v1/auth/login и вставьте значение access_token без префикса в Authorize. Try it out отправляет реальные запросы на текущий сервер.
 
 ## Запуск
 
@@ -15,16 +15,26 @@ make ps
 
 `make up` создаёт недостающий `.env` из `.env.example`, собирает образы, запускает миграции и инициализирует MinIO. Пароли из примера — только для локальной разработки.
 
-Локально Caddy слушает на хосте порты `8080` и `8443`. Адрес `http://localhost:8080` перенаправляет на `https://localhost:8443`. Apache на порту 80 можно оставить включённым.
+Если `.env` уже существует, обновите его вручную. Для стандартных портов удалите `HTTPS_REDIRECT_ORIGIN`, если он задан, и укажите следующие значения.
 
-Если `.env` уже создан, `make up` его не перезапишет. Чтобы заменить только старые стандартные порты в Linux, выполните из корня проекта.
-
-```bash
-sed -i -e 's/^HTTP_BIND=127[.]0[.]0[.]1:80$/HTTP_BIND=127.0.0.1:8080/' -e 's/^HTTPS_BIND=127[.]0[.]0[.]1:443$/HTTPS_BIND=127.0.0.1:8443/' .env
-make up
+```dotenv
+HTTP_BIND=127.0.0.1:80
+HTTPS_BIND=127.0.0.1:443
 ```
 
-- [Приложение](https://localhost:8443/) · [Grafana](http://127.0.0.1:3300/d/cinema) (`admin`, пароль из `GRAFANA_PASSWORD`)
+По умолчанию Caddy перенаправляет HTTP на `https://<SITE_HOST>`. Если порты заняты, задайте все три значения. Адрес редиректа указывайте без пути и завершающего слеша.
+
+```dotenv
+HTTP_BIND=127.0.0.1:8080
+HTTPS_BIND=127.0.0.1:8443
+HTTPS_REDIRECT_ORIGIN=https://localhost:8443
+```
+
+После изменения выполните `make up`. Для второго варианта откройте http://localhost:8080. Ссылки ниже рассчитаны на стандартные порты.
+
+Grafana работает по HTTP. При ошибке Firefox `SSL_ERROR_RX_RECORD_TOO_LONG` откройте http://127.0.0.1:3300/ и проверьте, что браузер не заменил HTTP на HTTPS.
+
+- [Приложение](https://localhost/) · [Grafana](http://127.0.0.1:3300/d/cinema) (`admin`, пароль из `GRAFANA_PASSWORD`)
 - `GET /api/health` → `200` при работающем API
 - `GET /api/ready` → `204`, если доступны PostgreSQL, Redis и бакет `media`, иначе `503`
 
@@ -144,7 +154,7 @@ docker compose exec -T postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POS
 
 ```bash
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/cinema-root.crt
-curl -i --cacert /tmp/cinema-root.crt https://localhost:8443/api/v1/auth/register \
+curl -i --cacert /tmp/cinema-root.crt https://localhost/api/v1/auth/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"viewer@example.org","password":"local-test-pass","consent_pd":true}'
 ```

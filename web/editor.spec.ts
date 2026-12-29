@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test.use({
   channel: "chrome",
   ignoreHTTPSErrors: true,
-  baseURL: "https://localhost:8443",
+  baseURL: "https://localhost",
 });
 
 test("черновик, публикация, правка и снятие с афиши", async ({

@@ -116,10 +116,11 @@ services:
       web:
         condition: service_started
     ports:
-      - "${HTTP_BIND:-127.0.0.1:8080}:80"
-      - "${HTTPS_BIND:-127.0.0.1:8443}:443"
+      - "${HTTP_BIND:-127.0.0.1:80}:80"
+      - "${HTTPS_BIND:-127.0.0.1:443}:443"
     environment:
       SITE_HOST: ${SITE_HOST:-localhost}
+      HTTPS_REDIRECT_ORIGIN: ${HTTPS_REDIRECT_ORIGIN:-https://${SITE_HOST:-localhost}}
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
