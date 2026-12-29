@@ -1,0 +1,16 @@
+services:
+  api:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?}/api:${IMAGE_TAG:?}
+  web:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?}/web:${IMAGE_TAG:?}
+  minio:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?}/minio:${IMAGE_TAG:?}
+  backup:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?}/backup:${IMAGE_TAG:?}
+  storage-init:
+    build: !reset null
+    image: ${IMAGE_PREFIX:?}/backup:${IMAGE_TAG:?}

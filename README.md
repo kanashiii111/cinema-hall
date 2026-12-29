@@ -232,14 +232,20 @@ docker compose exec backup bash -euo pipefail -c '
 
 ## Деплой
 
-GitHub Actions → CI → Run workflow. Выберите ветку и `target`. Деплой стартует после проверок. Push и PR запускают только CI.
+GitHub Actions собирает образы на Linux x86-64 и запускает интеграционные тесты с `compose.ghcr.yaml`. После успешных проверок на `dev` и `master` задание `publish` отправляет в GHCR те же образы без пересборки. В PR и ветках `feature/**` публикация отключена.
+
+- Образы лежат в `ghcr.io/kanashiii111/cinema-hall/{api,web,minio,backup}`. Сервисы `storage-init` и `backup` используют один образ.
+- Тег имеет формат `<полный SHA коммита>-<ID запуска Actions>`. Точные адреса есть в Summary запуска.
+- Для публикации и загрузки используется временный `GITHUB_TOKEN`. Пароль GHCR в файле окружения не нужен.
+
+Для деплоя откройте **GitHub Actions → CI → Run workflow**, выберите ветку и соответствующий `target`. После тестов и публикации runner на VPS скачает образы и выполнит `up --no-build`. Обычный push не обновляет VPS. Локальный `make up` по-прежнему собирает проект из исходников.
 
 | Ветка | target / GitHub Environment | Метки runner | Конфигурация на сервере |
 | --- | --- | --- | --- |
 | `dev` | `staging` | `self-hosted, linux, staging` | `/etc/cinema-hall/staging.env` |
 | `master` | `production` | `self-hosted, linux, production` | `/etc/cinema-hall/production.env` |
 
-Для каждого окружения используйте отдельный сервер с Docker Compose и выделенным runner. Ограничьте доступ к runner и разрешённые ветки в Environment.
+Для каждого окружения используйте отдельный Linux-сервер x86-64 с Docker, Compose с поддержкой `!reset` и выделенным runner. Ограничьте доступ к runner и разрешённые ветки в Environment. Проверьте доступ к GHCR и Docker Hub. [Проверка после деплоя](docs/deployment.md).
 
 Перед первым запуском скопируйте `.env.example` в файл окружения, замените пароли и дайте runner доступ на чтение. Настройте DNS, откройте TCP 80 и 443 и укажите домен без схемы.
 
