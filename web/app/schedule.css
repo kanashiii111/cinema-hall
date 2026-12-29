@@ -39,7 +39,9 @@
   overflow-wrap: anywhere;
   font-weight: 600;
 }
-.schedule td:nth-child(3) {
+.schedule td:nth-child(3),
+.schedule td:nth-child(4),
+.show-info {
   overflow-wrap: anywhere;
 }
 .schedule td:nth-child(5),
@@ -112,7 +114,7 @@
   }
   .schedule tr {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     padding: 12px;
     gap: 8px;
     align-items: center;
@@ -129,10 +131,14 @@
   }
   .schedule td:nth-child(2) {
     grid-area: 1/1;
+    max-width: none;
     font-size: 17px;
   }
-  .schedule td:first-child,
+  .schedule td:nth-child(3),
   .schedule td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+  .schedule td:first-child {
     text-align: right;
   }
   .seat-line {

@@ -70,7 +70,7 @@ function Hall({ show: s, user, done }: { show: Show } & Visitor) {
       <Link className="back" href="/schedule">
         ← Расписание
       </Link>
-      <div>
+      <div className="show-info">
         <h1>
           {s.title} · {s.age_limit}+
         </h1>
