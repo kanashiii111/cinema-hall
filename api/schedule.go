@@ -9,7 +9,7 @@ import (
 )
 
 const scheduleSQL = `
-SELECT s.id,s.movie_id,s.hall_id,s.starts_at,s.ends_at,s.base_price::text AS base_price,
+SELECT s.id,s.xmin::text AS revision,s.movie_id,s.hall_id,s.starts_at,s.ends_at,s.base_price::text AS base_price,
  m.title,m.age_limit,h.name AS hall,c.name AS cinema,c.city,c.address,c.id AS cinema_id,
  CASE WHEN $1::bigint>0 THEN coalesce((
    SELECT json_agg(json_build_object('id',p.id,'row',p.row_no,'number',p.seat_no,'type',p.seat_type,

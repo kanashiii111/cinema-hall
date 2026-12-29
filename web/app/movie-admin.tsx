@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Pencil, Film } from "lucide-react";
@@ -87,7 +88,7 @@ export default function MovieAdmin({ userId }: { userId: number }) {
         </select>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {(isPending || isFetching) && <p>Загрузка…</p>}
+      {isPending && <Skeleton label="Загрузка…" />}
       {error && (
         <p role="alert">
           {error.message} <button onClick={() => refetch()}>Повторить</button>

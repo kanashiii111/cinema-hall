@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -267,6 +268,16 @@ func (s catalog) orders(w http.ResponseWriter, r *http.Request) {
 	respond(w, err, data)
 }
 
+func admissionError(scheduled bool, now, start, end time.Time) string {
+	if !scheduled || !now.Before(end) {
+		return "Проход по заказу недоступен."
+	}
+	if now.Before(start.Add(-30 * time.Minute)) {
+		return "Проход откроется за 30 минут до начала сеанса."
+	}
+	return ""
+}
+
 func (s catalog) checkIn(w http.ResponseWriter, r *http.Request) {
 	var p struct {
 		Token string `json:"qr_token"`
@@ -287,10 +298,11 @@ func (s catalog) checkIn(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(ctx)
 	var id int64
 	var title, hall string
-	var available bool
-	err = tx.QueryRow(ctx, `SELECT o.id,m.title,h.name,s.status='scheduled' AND s.ends_at>clock_timestamp()
+	var scheduled bool
+	var start, end, now time.Time
+	err = tx.QueryRow(ctx, `SELECT o.id,m.title,h.name,s.status='scheduled',s.starts_at,s.ends_at
  FROM orders o JOIN screenings s ON s.id=o.screening_id JOIN halls h ON h.id=s.hall_id
- JOIN movies m ON m.id=s.movie_id WHERE o.qr_token=$1 FOR UPDATE OF s`, p.Token).Scan(&id, &title, &hall, &available)
+ JOIN movies m ON m.id=s.movie_id WHERE o.qr_token=$1 FOR UPDATE OF s`, p.Token).Scan(&id, &title, &hall, &scheduled, &start, &end)
 	if errors.Is(err, pgx.ErrNoRows) {
 		orderError(w, 404, "Билет не найден.")
 		return
@@ -305,8 +317,12 @@ func (s catalog) checkIn(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500)
 		return
 	}
-	if !confirmed || !available {
-		orderError(w, 422, "Проход по заказу недоступен.")
+	if err = tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+		fail(w, 500)
+		return
+	}
+	if problem := admissionError(scheduled && confirmed, now, start, end); problem != "" {
+		orderError(w, 422, problem)
 		return
 	}
 	result, err := tx.Exec(ctx, `WITH admitted AS (UPDATE tickets SET status='used' WHERE order_id=$1 AND status='valid' RETURNING id)

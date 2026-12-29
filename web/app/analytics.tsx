@@ -1,4 +1,10 @@
 "use client";
+import Skeleton from "./skeleton";
+import dynamic from "next/dynamic";
+const DailyChart = dynamic(() => import("./daily-chart"), {
+  ssr: false,
+  loading: () => <Skeleton label="Загрузка графика…" />,
+});
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { scheduleAPI } from "./auth";
@@ -94,24 +100,15 @@ function Daily({ rows }: { rows: Show[] }) {
     value.visits += row.visits;
     days.set(key, value);
   }
-  const peak = Math.max(1, ...Array.from(days.values(), (d) => d.tickets));
   return (
     <section className="card stack">
       <h2>Билеты и посещения по дням</h2>
-      <div className="day-chart">
-        {Array.from(days, ([key, d]) => (
-          <div key={key}>
-            <time dateTime={key}>{key.split("-").reverse().join(".")}</time>
-            <div aria-hidden="true">
-              <i style={{ width: (d.tickets / peak) * 100 + "%" }} />
-              <i style={{ width: (d.visits / peak) * 100 + "%" }} />
-            </div>
-            <span>
-              Билеты {d.tickets} · Посещения {d.visits}
-            </span>
-          </div>
-        ))}
-      </div>
+      <DailyChart
+        data={Array.from(days, ([key, value]) => ({
+          date: key.split("-").reverse().join("."),
+          ...value,
+        }))}
+      />
     </section>
   );
 }
@@ -253,7 +250,7 @@ export default function Analytics({ summary = false }: { summary?: boolean }) {
       ) : error ? (
         <p role="alert">{error.message}</p>
       ) : isLoading ? (
-        <p>Загрузка статистики…</p>
+        <Skeleton label="Загрузка статистики…" />
       ) : !selected.length ? (
         <p>За этот период нет сеансов с выбранными фильтрами.</p>
       ) : (

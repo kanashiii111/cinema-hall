@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -395,7 +396,7 @@ export function Tickets({ user, only }: { user: User; only?: number }) {
         />
       )}
       {message && <p role="status">{message}</p>}
-      {isPending && <p>Загрузка билетов…</p>}
+      {isPending && <Skeleton label="Загрузка билетов…" />}
       {error && (
         <p role="alert">
           {error.message}
@@ -490,7 +491,8 @@ export function Tickets({ user, only }: { user: User; only?: number }) {
                   />
                 )}
                 <p>
-                  Один код на все действующие билеты. Покажите его на входе.
+                  Один код на все действующие билеты. Вход открывается за 30
+                  минут до начала сеанса.
                 </p>
               </div>
             )}
@@ -585,7 +587,8 @@ export function Scanner() {
     <section className="card stack scanner">
       <h1>Проверка билетов</h1>
       <p>
-        Сканирование сразу отмечает проход по всем действующим билетам заказа.
+        Проход открыт за 30 минут до начала и до окончания сеанса. Сканирование
+        сразу отмечает проход по всем действующим билетам заказа.
       </p>
       {camera && <video autoPlay muted playsInline ref={video} />}
       <button

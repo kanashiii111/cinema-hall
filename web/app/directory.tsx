@@ -1,4 +1,5 @@
 "use client";
+import Skeleton from "./skeleton";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { scheduleAPI } from "./auth";
@@ -195,7 +196,7 @@ export default function Directory({ audit }: { audit: boolean }) {
         </div>
       </form>
       {isPending ? (
-        <p>Загрузка…</p>
+        <Skeleton label="Загрузка…" />
       ) : error ? (
         <p role="alert">
           {error.message} <button onClick={() => refetch()}>Повторить</button>

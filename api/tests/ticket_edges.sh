@@ -167,9 +167,10 @@ buy() {
 }
 ta=$(buy "$a" "$seat")
 tb=$(buy "$b" "$((seat+1))")
+revision=$(db "SELECT xmin::text FROM screenings WHERE id=$dst")
 swap() {
  request -o "$RUNNER_TEMP/$5.json" -w '%{http_code}' -H "Authorization: Bearer $1" -H "Idempotency-Key: $3" \
- --json "{\"target_screening_id\":$dst,\"target_seat_id\":$4}" "$base/tickets/$2/exchanges"
+ --json "{\"target_screening_id\":$dst,\"target_seat_id\":$4,\"target_revision\":\"$revision\"}" "$base/tickets/$2/exchanges"
 }
 key=77777777-7777-4777-8777-777777777777
 test "$(swap "$b" "$ta" "$key" "$seat" foreign)" = 404
@@ -181,6 +182,11 @@ expect 200 "$b" POST holds "{\"screening_id\":$dst,\"seat_ids\":[$seat]}"
 test "$(swap "$a" "$ta" "$key" "$seat" held)" = 409
 jq -e '.code=="seat_unavailable"' "$RUNNER_TEMP/held.json"
 expect 204 "$b" DELETE holds "$(jq -ec --argjson id "$dst" '{screening_id:$id,checkout_id}' "$response")"
+db "UPDATE screenings SET starts_at=starts_at+interval '10 minutes' WHERE id=$dst"
+test "$(swap "$a" "$ta" "$key" "$seat" stale)" = 409
+jq -e '.code=="screening_changed"' "$RUNNER_TEMP/stale.json"
+test "$(db "SELECT status FROM tickets WHERE id=$ta")" = valid
+revision=$(db "SELECT xmin::text FROM screenings WHERE id=$dst")
 swap "$a" "$ta" "$key" "$seat" left >"$RUNNER_TEMP/left.status" &
 pid=$!
 right=$(swap "$b" "$tb" "$key" "$seat" right)
@@ -194,6 +200,7 @@ else
  echo "Exchange race: $left $right"; exit 1
 fi
 test "$(db "SELECT status FROM tickets WHERE id=$loser")" = valid
+db "UPDATE screenings SET base_price=900 WHERE id=$dst"
 test "$(swap "$winner" "$oldTicket" "$key" "$seat" replay)" = 200
 cmp "$RUNNER_TEMP/$result.json" "$RUNNER_TEMP/replay.json"
 test "$(swap "$winner" "$oldTicket" "$key" "$((seat+1))" conflict)" = 409

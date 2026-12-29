@@ -1121,7 +1121,7 @@
           "Билеты"
         ],
         "summary": "Обменять билет",
-        "description": "Тот же фильм и кинотеатр. За 30 минут до исходного сеанса или раньше. При повторе используйте исходный UUID.",
+        "description": "Тот же фильм и кинотеатр. За 30 минут до исходного сеанса или раньше. При повторе используйте исходный UUID. При 409 screening_changed загрузите сеанс повторно и подтвердите новые условия. При потере ответа повторите исходное тело с тем же ключом.",
         "parameters": [
           {
             "name": "id",
@@ -1249,11 +1249,16 @@
                     "type": "integer",
                     "format": "int64",
                     "minimum": 1
+                  },
+                  "target_revision": {
+                    "type": "string",
+                    "description": "revision выбранного сеанса из GET /api/v1/screenings/{id}"
                   }
                 },
                 "required": [
                   "target_screening_id",
-                  "target_seat_id"
+                  "target_seat_id",
+                  "target_revision"
                 ]
               }
             }
@@ -1682,7 +1687,7 @@
           "Администрирование"
         ],
         "summary": "Отметить проход",
-        "description": "",
+        "description": "Проход открывается за 30 минут до начала. С момента окончания сеанса вход закрыт.",
         "parameters": [],
         "security": [
           {
@@ -3113,6 +3118,10 @@
               "$ref": "#/components/schemas/Seat"
             },
             "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "description": "Версия сеанса для обмена"
           }
         }
       },
