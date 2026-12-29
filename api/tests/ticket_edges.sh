@@ -223,4 +223,10 @@ jq -e --argjson id "$order" 'all(.[]; .action=="check_in" and .email=="editor@ex
 before=$(jq -er '.[0].id' "$response")
 expect 200 "$admin" GET "admin/audit?before=$before"
 jq -e --argjson id "$before" 'length>0 and all(.[]; .id<$id)' "$response"
+echo "Catalog: Kirov midnight belongs to exactly one day"
+db "INSERT INTO screenings(movie_id,hall_id,starts_at,ends_at,status,base_price)
+ VALUES ($movie,$hall,'2098-05-01 21:00Z','2098-05-01 23:00Z','scheduled',200),
+        ($movie,$hall,'2098-05-02 21:00Z','2098-05-02 23:00Z','scheduled',300)"
+expect 200 "" GET 'movies?date=2098-05-02'
+jq -e '[.[].screenings[].base_price] == ["200.00"]' "$response"
 echo "Ticket edge checks passed"

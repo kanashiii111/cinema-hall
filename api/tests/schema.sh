@@ -94,4 +94,9 @@ migrate goto 5
 migrate down 1
 migrate goto 5
 [[ $(sql -c "SELECT version FROM schema_migrations WHERE NOT dirty") == 5 ]]
+migrate goto 6
+migrate down 1
+migrate goto 6
+[[ $(sql -c "SELECT version FROM schema_migrations WHERE NOT dirty") == 6 ]]
+[[ $(sql -c "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname IN ('ix_cancellation_latest','ix_scheduled_start','ix_tickets_screening_report')") == 3 ]]
 echo "Schema checks passed"

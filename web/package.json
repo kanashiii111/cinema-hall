@@ -6,6 +6,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev": "node scripts/docs.mjs",
+    "prebuild": "node scripts/docs.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -26,6 +28,7 @@
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^12.1.0",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.1.0",
     "@types/node": "^22.0.0",
@@ -34,6 +37,7 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "16.5.2",
     "prettier": "^3.10.3",
+    "swagger-ui-dist": "^5.36.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.0"
   }

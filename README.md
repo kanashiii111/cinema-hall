@@ -1,5 +1,9 @@
 # СинемаХолл
 
+[Зрителю](docs/viewer.md) · [Администратору](docs/admin.md) · [Развёртывание](docs/deployment.md) · [База данных](docs/database.md) · [Приёмка и нагрузка](docs/acceptance.md)
+
+[Swagger UI](https://localhost/docs.html) доступен после запуска Compose. [OpenAPI 3.0](web/public/openapi.json) проверяется при сборке web. При изменении маршрутов обновите спецификацию, соответствие методов и путей проверяет Go-тест. Для входа выполните POST /api/v1/auth/login и вставьте значение access_token без префикса в Authorize. Try it out отправляет реальные запросы на текущий сервер.
+
 ## Запуск
 
 Docker Compose v2, Make, Bash. Команды выполняются из корня репозитория.
