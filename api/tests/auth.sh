@@ -4,11 +4,11 @@ compose() { docker compose --env-file .env.example "$@"; }
 register() {
   curl --silent --show-error --cacert "$RUNNER_TEMP/root.crt" -o /dev/null -w '%{http_code}' \
     --json '{"email":"Registration@example.org","password":"ci-test-password","consent_pd":true}' \
-    https://localhost/api/v1/auth/register
+    https://localhost:8443/api/v1/auth/register
 }
 test "$(register)" = 201
 test "$(register)" = 409
-auth=https://localhost/api/v1/auth
+auth=https://localhost:8443/api/v1/auth
 jar="$RUNNER_TEMP/auth.cookies"
 request() { curl -sS --cacert "$RUNNER_TEMP/root.crt" "$@"; }
 status() { request -o /dev/null -w '%{http_code}' "$@"; }
@@ -25,16 +25,16 @@ test "$(status -b "$jar" -X POST "$auth/logout")" = 204
 test "$(status -b "$jar" -X POST "$auth/refresh")" = 401
 test "$(status -H "Authorization: Bearer $token" "$auth/me")" = 401
 
-admin=https://localhost/api/v1/admin/me
+admin=https://localhost:8443/api/v1/admin/me
 test "$(status "$admin")" = 401
 viewer='{"email":"registration@example.org","password":"ci-test-password"}'
 token=$(request -f -c "$jar" --json "$viewer" "$auth/login" | jq -er .access_token)
 bearer="Authorization: Bearer $token"
 test "$(status -H "$bearer" "$admin")" = 403
-test "$(status -H "$bearer" https://localhost/api/v1/admin/schedule)" = 403
-test "$(status -H "$bearer" -X POST https://localhost/api/v1/admin/screenings)" = 403
-test "$(status -H "$bearer" https://localhost/api/v1/admin/movies)" = 403
-test "$(status -H "$bearer" -X POST https://localhost/api/v1/admin/movies)" = 403
+test "$(status -H "$bearer" https://localhost:8443/api/v1/admin/schedule)" = 403
+test "$(status -H "$bearer" -X POST https://localhost:8443/api/v1/admin/screenings)" = 403
+test "$(status -H "$bearer" https://localhost:8443/api/v1/admin/movies)" = 403
+test "$(status -H "$bearer" -X POST https://localhost:8443/api/v1/admin/movies)" = 403
 test "$(status -H "$bearer" -X PATCH --json '{"role":"admin"}' "$auth/me")" = 400
 test "$(status -H "$bearer" -X PATCH --json '{"phone":"invalid"}' "$auth/me")" = 422
 request -f -H "$bearer" -X PATCH --json '{"full_name":"Иван","phone":"+79990000000","notify_enabled":true}' "$auth/me" |
@@ -53,23 +53,23 @@ printf '%s\n' 'admin-ci-password' | compose exec -T api api create-admin admin-c
 token=$(request -f --json '{"email":"admin-ci@example.org","password":"admin-ci-password"}' "$auth/login" | jq -er .access_token)
 request -f -H "Authorization: Bearer $token" "$admin" | jq -e '.role=="admin"'
 
-movies=https://localhost/api/v1/movies
+movies=https://localhost:8443/api/v1/movies
 id=$(request -f "$movies" | jq -er '.[0].id')
-admin_movies=https://localhost/api/v1/admin/movies
+admin_movies=https://localhost:8443/api/v1/admin/movies
 revision=$(request -f -H "Authorization: Bearer $token" "$admin_movies" | jq -er --argjson id "$id" '.[] | select(.id==$id) | .revision')
-upload="https://localhost/api/v1/admin/movies/$id/poster"
+upload="https://localhost:8443/api/v1/admin/movies/$id/poster"
 test "$(status -H "$bearer" -X POST "$upload")" = 401
 poster="$RUNNER_TEMP/poster.png"
 echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' | base64 -d > "$poster"
 key=$(request -f -H "Authorization: Bearer $token" -F "poster=@$poster" "$upload" | jq -er .poster_key)
 request -f "$movies/$id" | jq -e --arg key "$key" '.poster_key==$key'
-request -f "https://localhost/media/$key" | cmp - "$poster"
+request -f "https://localhost:8443/media/$key" | cmp - "$poster"
 stale=$(jq -nc --arg revision "$revision" '{revision:$revision,title:"Stale",description:"Old",genres:["Drama"],rating:7,age_limit:6,duration_min:85,is_published:false}')
 test "$(status -H "Authorization: Bearer $token" -X PUT --form-string "movie=$stale" "$admin_movies/$id")" = 409
 request -f "$movies/$id" | jq -e --arg key "$key" '.poster_key==$key and .title!="Stale"'
 
 # Two administrators race for the same hall. Only one request can win.
-api=https://localhost/api/v1/admin
+api=https://localhost:8443/api/v1/admin
 auth_header="Authorization: Bearer $token"
 plan=$(request -f -H "$auth_header" "$api/schedule")
 hall=$(jq -er '.halls[]|select(.name=="Синий")|.id' <<< "$plan")

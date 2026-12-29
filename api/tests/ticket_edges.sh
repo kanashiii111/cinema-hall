@@ -5,7 +5,7 @@ set -euo pipefail
 test "$GITHUB_ACTIONS" = true
 compose() { docker compose --env-file .env.example "$@"; }
 db() { compose exec -T postgres sh -ec 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<< "$1"; }
-base=https://localhost/api/v1
+base=https://localhost:8443/api/v1
 request() { curl -sS --cacert "$RUNNER_TEMP/root.crt" "$@"; }
 login() { request -f --json "{\"email\":\"$1\",\"password\":\"$2\"}" "$base/auth/login" | jq -er .access_token; }
 a=$(login boris@example.org viewer-password)

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test.use({
   channel: "chrome",
-  baseURL: "https://localhost",
+  baseURL: "https://localhost:8443",
   ignoreHTTPSErrors: true,
 });
 

@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 
 test.use({
   channel: "chrome",
-  baseURL: "https://localhost",
+  baseURL: "https://localhost:8443",
   ignoreHTTPSErrors: true,
 });
 const api = "/api/v1";
